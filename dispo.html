@@ -83,10 +83,10 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:4px 12px 20px}
 <script>
 "use strict";
 const SNAP={at:"2026-11-28T09:40:00+01:00"};
-const PLACES0={"2026-11-03":{N:[1],L:[4]},"2026-11-04":{N:[4],L:[]},"2026-11-05":{N:[3],L:[4]},"2026-11-07":{N:[2],L:[]},"2026-11-10":{N:[7],L:[2]},"2026-11-12":{N:[4],L:[6]},"2026-11-14":{N:[2],L:[]},"2026-11-17":{N:[3],L:[5]},"2026-11-18":{N:[2],L:[4]},"2026-11-19":{N:[2],L:[1]},"2026-11-21":{N:[1],L:[]},"2026-11-24":{N:[1],L:[2]},"2026-11-25":{N:[1],L:[]}, "2026-11-26":{N:[6],L:[1]}, "2026-11-28":{N:[1],L:[]},"2026-12-01":{N:[3],L:[1]},"2026-12-02":{N:[1],L:[],M:[2]},"2026-12-03":{N:[1],L:[2],M:[3]}};
+const PLACES0={"2026-11-03":{N:[1],L:[4]},"2026-11-04":{N:[4],L:[]},"2026-11-05":{N:[3],L:[4]},"2026-11-07":{N:[2],L:[]},"2026-11-10":{N:[7],L:[2]},"2026-11-12":{N:[4],L:[6]},"2026-11-14":{N:[2],L:[]},"2026-11-17":{N:[3],L:[5]},"2026-11-18":{N:[2],L:[4]},"2026-11-19":{N:[2],L:[1]},"2026-11-21":{N:[1],L:[]},"2026-11-24":{N:[1],L:[2]},"2026-11-25":{N:[1],L:[]}, "2026-11-26":{N:[6],L:[1]}, "2026-11-28":{N:[1],L:[]},"2026-12-01":{N:[3],L:[1]},"2026-12-02":{N:[1],L:[],M:[2]},"2026-12-03":{N:[1],L:[2],M:[3]},"2026-12-05":{N:[1],L:[2],M:[3]}};
 const OPEN={2:"14:00",3:"14:00",4:"14:00",6:"10:00"};
 const $=id=>document.getElementById(id); const pad=n=>String(n).padStart(2,"0");
-const places=JSON.parse(JSON.stringify(PLACES0)); const snapT=Date.parse(SNAP.at);
+const places=JSON.parse(JSON.stringify(PLACES0)); const snapT=Date.parse(SNAP.at); const PLT={};
 const MVFROM=1793538353463; /* premier relevé correct (v22m.1) */ let MV=[], mvTop=null, MVF=null; const MVK=new Set(); const MVCAP=2000; let cur=null, prev=null, es=null, lastId=null; const seen=new Set(); const OURS=new Map(); const OSEEN=new Set(); const OTAGS=[];   /* tous nos messages #lg (d, n, t) : pour ne pas classer nos propres gestes en mouvement éclair */   /* numéros vus par nos profils : "d|n" */
 const seenOf=(z,h)=>{ if(!z||z.va||!z.v) return null; const a=(z.v[h]||[]).slice(); if(h===z.s) for(let n=1;n<=12;n++) if(OSEEN.has(z.d+"|"+n)&&!a.includes(n)) a.push(n); return a; };
 const dfr=k=>{const [y,m,d]=k.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"});};
@@ -96,7 +96,7 @@ function handle(m){
   if(m.topic==="laressourcerie-dispo"){ try{ const x=JSON.parse(m.message); if(x.t<MVFROM) return; if(!cur||x.t>=cur.t){ addMoves(cur,x); prev=cur; cur=x; } }catch(e){} }
   else { const g=parseTag(m.message); oursAdd(m.id,g); if(g&&g.e==="allres") allresAdd(g,(m.time||0)*1000);
     if(g&&g.e==="mine"&&g.d&&!g.dry&&(g.p==="N"||g.p==="L")&&(g.t||0)>snapT){ const pl=places[g.d]||(places[g.d]={N:[],L:[]}); pl[g.p]=(g.o&&g.o!=="0")?String(g.o).split(".").map(Number):[]; }   /* v23c : relecture du site = places réelles */ if(g&&(g.e==="book"||g.e==="cancel")&&g.d&&g.n!=null&&!g.dry&&(g.p==="N"||g.p==="L"||g.p==="M")&&(g.t||0)>snapT){
-      const pl=places[g.d]||(places[g.d]={N:[],L:[]}); const a=pl[g.p]||(pl[g.p]=[]);
+      const pl=places[g.d]||(places[g.d]={N:[],L:[]}); const a=pl[g.p]||(pl[g.p]=[]); PLT[g.d+"|"+g.p]=(g.t||0);
       if(g.e==="book"&&!a.includes(g.n)) a.push(g.n); if(g.e==="cancel"){ const i=a.indexOf(g.n); if(i>=0) a.splice(i,1);} } }
   render();
 }
@@ -149,8 +149,10 @@ function render(){ renderIdle();
   const u=$("upd"); u.textContent="Relevé par "+cur.by+" à "+new Date(cur.t).toLocaleTimeString("fr-FR")+" · il y a "+(age<90?age+" s":Math.round(age/60)+" min");
   u.className="pill p-upd"+(age>2400?" p-old":"");
   const pv={}; if(prev) prev.days.forEach(z=>pv[z.d]=z.x||{});
-  $("days").innerHTML=cur.days.map(z=>{const pl=places[z.d]||{N:[],L:[]}; const me=[...pl.N,...pl.L];
-    let tl=pl.M||[]; try{ if(ALLR.M&&ALLR.M.t>snapT) tl=ALLR.M.list.filter(x=>x.d===z.d&&x.h===z.s).map(x=>x.n); }catch(e){}   /* Thomas : sa relecture si plus récente que l'état de départ */
+  $("days").innerHTML=cur.days.map(z=>{const pl0=places[z.d]||{N:[],L:[]};
+    const ov=p=>{ try{ const A=ALLR[p]; if(A&&!A.dry&&A.t>snapT&&A.t>=(PLT[z.d+"|"+p]||0)) return A.list.filter(x=>x.d===z.d&&x.h===z.s).map(x=>x.n); }catch(e){} return null; };   /* relecture complète plus récente que le dernier évènement = fait foi */
+    const pl={N:ov("N")||pl0.N,L:ov("L")||pl0.L,M:pl0.M}; const me=[...pl.N,...pl.L];
+    let tl=ov("M")||pl.M||[];   /* Thomas : sa relecture si plus récente que l'état de départ */
     tl=tl.slice().sort((a,b)=>a-b);
     const held="N : "+(pl.N.length?pl.N.map(pad).join(", "):"–")+" · L : "+(pl.L.length?pl.L.map(pad).join(", "):"–")+" · T : "+(tl.length?tl.map(pad).join(", "):"–");
     const rows=!z.x?`<div class="slot"><span class="cnt c-err">lecture impossible à ce tour</span></div>`:Object.keys(z.x).map(t=>{const v=z.x[t];
