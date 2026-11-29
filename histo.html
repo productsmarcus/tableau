@@ -37,8 +37,8 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:4px 12px 20px}
 <main>
   <section class="box"><h2>Heures de sortie relevées, par jour de séance</h2><div class="stats" id="stats"><div class="empty">–</div></div></section>
   <section class="box"><h2>Séances</h2><div class="wrap"><table>
-    <thead><tr><th>Séance</th><th>Sortie relevée</th><th>Places de l'équipe</th><th>01–04 pris par d'autres</th><th>Libres à +3 min</th><th>Ordre de prise à l'heure principale (secondes après la sortie)</th></tr></thead>
-    <tbody id="rows"><tr><td colspan="6" class="empty">En attente des données d'obs1…</td></tr></tbody></table></div></section>
+    <thead><tr><th>Séance</th><th>Sortie relevée</th><th>Places de l'équipe</th><th>01–04 pris par d'autres</th><th>Libres à +3 min</th><th>Commandes</th><th>Ordre de prise à l'heure principale (secondes après la sortie)</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="7" class="empty">En attente des données d'obs1…</td></tr></tbody></table></div></section>
 </main>
 <footer>Données publiées par obs1 (sujet ntfy laressourcerie-hist, au plus tard toutes les 6 h et après chaque bilan de sortie). En vert dans l'ordre de prise : numéros obtenus par l'équipe.</footer>
 <script>
@@ -49,7 +49,7 @@ const dfr=d=>{ const x=new Date(d+"T12:00:00"); return JOURS[x.getDay()].slice(0
 const tfr=iso=>{ if(!iso) return "–"; const x=new Date(iso); return JOURS[x.getDay()].slice(0,3)+". "+pad(x.getDate())+"/"+pad(x.getMonth()+1)+" "+x.toLocaleTimeString("fr-FR"); };
 let H=[], last=0;
 function render(){
-  if(!H.length){ $("rows").innerHTML='<tr><td colspan="6" class="empty">Aucune sortie enregistrée pour l\'instant.</td></tr>'; return; }
+  if(!H.length){ $("rows").innerHTML='<tr><td colspan="7" class="empty">Aucune sortie enregistrée pour l\'instant.</td></tr>'; return; }
   const rows=H.slice().sort((a,b)=>a.d<b.d?1:-1).map(e=>{
     const team=new Set([...(e.N||[]),...(e.L||[]),...(e.T||[])]);
     const who=["N","L","T"].map(k=>`<span class="who"><b class="b${k}">${k}</b>${(e[k]||[]).map(pad).join("+")||"—"}</span>`).join(" ");
@@ -57,7 +57,7 @@ function render(){
     const ks=Object.entries(e.k||{}).map(([n,ms])=>[+n,+ms]).sort((a,b)=>a[1]-b[1]);
     const ord=ks.length?ks.map(([n,ms])=>`<span class="t${team.has(n)?" us":""}">${pad(n)} <small>+${(ms/1000).toFixed(1)}</small></span>`).join(""):'<span style="color:var(--mute)">non relevé</span>';
     const init=(e.i||[]).length?`<div style="color:var(--mute);font-size:11px;margin-top:3px">sortis d'un coup : ${e.i.length} (${e.i.map(pad).join(", ")})</div>`:"";
-    return `<tr><td><b>${dfr(e.d)}</b> ${e.h||""}</td><td>${tfr(e.o)}</td><td>${who}${none.length?`<div class="bad">sans place : ${none.join(", ")}</div>`:""}</td><td>${(e.x||[]).length?`<span class="bad">${e.x.map(pad).join(", ")}</span>`:'<span class="ok">aucun</span>'}</td><td>${(e.f||[]).map(pad).join(", ")||"aucun"}</td><td class="ord">${ord}${init}</td></tr>`; });
+    return `<tr><td><b>${dfr(e.d)}</b> ${e.h||""}</td><td>${tfr(e.o)}</td><td>${who}${none.length?`<div class="bad">sans place : ${none.join(", ")}</div>`:""}</td><td>${(e.x||[]).length?`<span class="bad">${e.x.map(pad).join(", ")}</span>`:'<span class="ok">aucun</span>'}</td><td>${(e.f||[]).map(pad).join(", ")||"aucun"}</td><td style="white-space:normal;min-width:200px">${e.c?`1re n° <b>${e.c.first}</b> (${new Date(e.c.firstT).toLocaleTimeString("fr-FR")})<br>série sans trou → ${e.c.run} (${new Date(e.c.runT).toLocaleTimeString("fr-FR")})<br>1er autre usager ≥ <b>${e.c.gap}</b>, après ${new Date(e.c.runT).toLocaleTimeString("fr-FR")}<br><span style="color:var(--mute)">${e.c.ours} commandes à nous</span>`:'<span style="color:var(--mute)">–</span>'}</td><td class="ord">${ord}${init}</td></tr>`; });
   $("rows").innerHTML=rows.join("");
   const by={}; H.filter(e=>e.o).forEach(e=>{ const s=new Date(e.d+"T12:00:00").getDay(); const o=new Date(e.o); (by[s]=by[s]||[]).push(o.getHours()*3600+o.getMinutes()*60+o.getSeconds()+o.getMilliseconds()/1000); });
   const hm=x=>pad(Math.floor(x/3600))+":"+pad(Math.floor(x%3600/60))+":"+pad(Math.floor(x%60));
