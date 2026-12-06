@@ -34,6 +34,7 @@ h2{margin:0 0 8px;font-size:15px}
 @media (max-width:700px){header{padding:6px 10px;gap:4px 6px}header h1{font-size:15px;width:100%}.pill{font-size:11.5px;padding:2px 8px}main{padding:10px 8px 30px;gap:10px}section{padding:10px}.hm{display:none}th,td{padding:5px 6px}header h1{font-size:16px}}
 table{border-collapse:collapse;width:100%;font-size:13px}
 .pageinfo{grid-column:1/-1;padding:8px 13px;font-size:12.5px;line-height:1.4;color:var(--mute);background:var(--card);border:1px solid var(--line);border-left:3px solid #e9a93a;border-radius:8px}.pageinfo a{color:inherit;font-weight:700}.pageinfo b{color:var(--ink)}
+.placesbox{max-height:360px;overflow-y:auto}.placesbox thead th{position:sticky;top:0;background:var(--card);z-index:1}
 @media (max-width:700px){#profs thead{display:none}
  #profs tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:6px 9px;background:var(--card)}
  #profs tr.absent{opacity:.5}
@@ -85,7 +86,7 @@ tr.r14 td{font-weight:700}
     <div class="note">Pour chaque numéro : profils qui l'ont choisi / arrivés au formulaire, puis le gagnant. Calculé sur les messages ntfy de la séance la plus récente.</div>
   </section>
   <section class="span4"><h2>Places N, L et T <span class="mute">(T = Thomas)</span></h2>
-    <div class="scroll"><table class="places"><thead><tr><th>Séance</th><th>N</th><th>L</th><th>T</th></tr></thead><tbody id="places"></tbody></table></div>
+    <div class="scroll placesbox"><table class="places"><thead><tr><th>Séance</th><th>N</th><th>L</th><th>T</th></tr></thead><tbody id="places"></tbody></table></div>
     <div class="note" id="placesnote"></div>
   </section>
   <section class="span12"><h2>Toutes les réservations (tous les horaires)</h2>
@@ -265,7 +266,7 @@ function render(){
   /* relecture complète (allres) de N, L et T : fait foi si elle est plus récente que le dernier évènement connu pour cette séance */
   const fromAll = (k,p) => { if(k < today0) return null; try{ const A = ALLR[p]; if(A && !A.dry && A.t > snapT && A.t >= (PLT[k+"|"+p]||0)) return A.list.filter(x => x.d===k && x.h===mainH(k)).map(x => x.n); }catch(e){} return null; };
   const allList = (() => { try { return ["N","L","M"].flatMap(p => (ALLR && ALLR[p]) ? ALLR[p].list : []); } catch(e) { return []; } })();
-  const keys = [...new Set(Object.keys(places).concat(allList.filter(x => x.h===mainH(x.d) && x.d>=today0).map(x => x.d)))].sort();
+  const keys = [...new Set(Object.keys(places).concat(allList.filter(x => x.h===mainH(x.d)).map(x => x.d)))].sort().reverse();   /* tout l'historique, date décroissante */
   $("places").innerHTML = keys.map(k => { const x0 = places[k] || {N:[],L:[]}; const x = {N: fromAll(k,"N") || x0.N, L: fromAll(k,"L") || x0.L}; const m = fromAll(k,"M") || x0.M || []; const f = a => a.length ? a.slice().sort((a,b)=>a-b).map(pad).join(", ") : "–";
     return `<tr><td>${dfr(k)}</td><td class="${x.N.length?"ok":""}">${f(x.N)}</td><td class="${x.L.length?"ok":""}">${f(x.L)}</td><td class="${m.length?"ok":""}">${f(m)}</td></tr>`; }).join("");
   $("placesnote").textContent = "Point de départ : " + SNAP.label + ", puis mis à jour en direct (réservations et annulations réelles reçues sur ntfy).";
