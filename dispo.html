@@ -6,11 +6,7 @@
 header{background:linear-gradient(135deg,#0f1f2e,#173b2c);color:#fff;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 8px;justify-content:center;text-align:center;border-bottom:3px solid var(--gold)}
 header h1{margin:0 0 2px;font-size:19px;width:100%;display:flex;justify-content:center;align-items:center;gap:8px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;border:1px solid rgba(255,255,255,.15)}
-.p-conn{background:#24313f}.p-upd{background:#3b4656}.p-open{background:#b45309}.p-tab{background:#1d4ed8;text-decoration:none}.p-old{background:#b3261e!important}.p-idle{background:#4b5563;font-variant-numeric:tabular-nums}.p-idle.fresh{background:#f59e0b;color:#1a1a1a}.p-idle.fresh b{color:#1a1a1a}.p-rpl{background:#0f766e;text-decoration:none}.p-rpl.cur{background:#f59e0b;color:#1a1a1a}
-#rbar{display:none;background:#0f766e;color:#fff;padding:6px 12px;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:13px;font-weight:600}
-#rbar button{background:#134e4a;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 10px;font-weight:700;cursor:pointer}#rbar button.on{background:#f59e0b;color:#1a1a1a}
-#rmore a{color:#fff;margin:0 4px;font-weight:700}#rmore a.on{color:#fde68a;text-decoration:none}
-#rbar .rprog{flex:1 1 160px;max-width:320px;height:6px;background:rgba(255,255,255,.25);border-radius:3px;overflow:hidden}#rbar .rprog i{display:block;height:100%;background:#fde68a;width:0}
+.p-conn{background:#24313f}.p-upd{background:#3b4656}.p-open{background:#b45309}.p-tab{background:#1d4ed8;text-decoration:none}.p-old{background:#b3261e!important}.p-idle{background:#4b5563;font-variant-numeric:tabular-nums}.p-idle.fresh{background:#f59e0b;color:#1a1a1a}.p-idle.fresh b{color:#1a1a1a}
 .dot{width:9px;height:9px;border-radius:50%;background:#7dff9c;box-shadow:0 0 6px #7dff9c;display:inline-block}
 #legend{background:var(--card);border-bottom:1px solid var(--line);padding:6px 12px;display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--mute)}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
@@ -37,11 +33,11 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:4px 12px 20px}
 .cnt.c-soon{background:#e3ecfb;color:#1d4ed8}.cnt.c-err{background:#fde4e2;color:#b3261e}
 .dot.off{background:#ff8a80;box-shadow:0 0 6px #ff8a80}.empty{grid-column:1/-1;text-align:center;color:var(--mute);padding:30px}.mv{max-width:1400px;margin:0 auto 14px;padding:0 12px}.mv .box{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .mv h2{font-size:14px;margin:0;padding:8px 12px;background:#173b2c;color:#fff}
-.mv .r{display:grid;grid-template-columns:86px 1fr 1fr;border-bottom:1px solid var(--line);font-size:12px}.mv .r:last-child{border-bottom:0}
-.mv .r>div{padding:5px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mv .hd{font-weight:700;font-size:12px;color:var(--mute);background:#f7f9f7}
+.mv .r{display:grid;grid-template-columns:76px 1fr;border-bottom:1px solid var(--line);font-size:12px}.mv .r:last-child{border-bottom:0}
+.mv .r>div{padding:5px 8px;white-space:normal;overflow:visible;text-overflow:clip;word-break:break-word}.mv .hd{font-weight:700;font-size:12px;color:var(--mute);background:#f7f9f7}
 .mv .tm{color:var(--mute);overflow:visible!important;text-overflow:clip!important;font-variant-numeric:tabular-nums}.mv .lib{background:#fff8c9}.mv .pri{background:#fde4e2}
 .mv .r.nw{animation:nw 1.6s ease}@keyframes nw{from{background:#fff3a0}to{background:transparent}}
-.mv .fl{grid-column:2/4;background:#ede9fe;color:#4c1d95}
+.mv .fl{grid-column:2/3;background:#ede9fe;color:#4c1d95}
 .mv .none{padding:12px;text-align:center;color:var(--mute);font-size:13px}
 .mvw{display:grid;grid-template-columns:1fr 270px;gap:12px;align-items:start}@media (max-width:760px){.mvw{grid-template-columns:1fr}}
 .st2{width:100%;border-collapse:collapse;font-size:12px}.st2 th,.st2 td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}.st2 th:first-child,.st2 td:first-child{text-align:left}.st2 th{color:var(--mute);background:#f7f9f7;font-weight:700}.st2 b{font-size:14px}.st2 small{color:var(--mute)}.st2 tr.on td{background:#fff3e0}
@@ -66,14 +62,11 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:4px 12px 20px}
   <span class="pill p-idle" id="idlep">⏳ Sans mouvement depuis <b id="idle">–</b></span>
   <a class="pill p-tab" href="./">↔ Tableau de bord</a>
   <a class="pill p-tab" href="histo.html" style="background:#7c3aed">🕘 Historique</a>
-  <span id="rpls"></span>
 </header>
-<div id="rbar"><span id="rtitle">Rejouer</span><span>⏱ <b id="rclock">–</b></span><span class="rprog"><i id="rprog"></i></span>
-  <button id="rpause">⏸</button><button data-sp="1">×1</button><button data-sp="4" class="on">×4</button><button data-sp="10">×10</button><button id="rexit">✕ Retour au direct</button><span id="rmore" style="width:100%;text-align:center;font-weight:400"></span></div>
 <div id="legend"><span><i class="sw" style="background:var(--green)"></i>numéro libre</span><span><i class="sw" style="background:#ffe23a"></i>vient de se libérer</span><span><i class="sw" style="background:var(--red)"></i>vient d'être pris</span><span><i class="sw" style="background:#e83e8c"></i>Nathalie</span><span><i class="sw" style="background:#7c3aed"></i>Lalia</span><span><i class="sw" style="background:#f97316"></i>Anthony</span><span><i class="sw" style="background:#8b5a2b"></i>Thomas</span><span><i class="sw" style="background:#eef1ee"></i>pris</span><span><i class="sw" style="background:transparent;border:1px dashed #b9c2bb"></i>– pas encore sorti</span><span><i class="sw" style="background:repeating-linear-gradient(45deg,#eef1ee 0 3px,#d5dcd6 3px 6px)"></i>pris sans avoir été vu</span></div>
 </div>
 <main id="days"><div class="empty">En attente du premier relevé du profil observateur…</div></main>
-<section class="mv"><div class="mvw"><div class="box"><h2>Derniers mouvements (<span id="mvc">0</span>)<span id="mvf" style="font-weight:400;font-size:12px;margin-left:8px"></span></h2><div class="r hd"><div>heure</div><div>🟨 libéré</div><div>🟥 pris</div></div><div id="mvl" style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch"><div class="none">aucun mouvement vu dans les 12 dernières heures</div></div></div><div class="box"><h2>Activité par séance</h2><table class="st2"><thead><tr><th>Séance</th><th>🟨 libérés</th><th>🟥 pris</th></tr></thead><tbody id="stb"></tbody></table><div class="stn">Numéros vus libérés ou pris par d'autres usagers, d'après les relevés de l'observateur (tous horaires de la séance). Entre parenthèses : nos propres réservations et annulations, déjà retirées du total. ⚡ Mouvement éclair : un numéro pris puis libéré à nouveau en moins de 30 s (automate qui teste, ou lecture douteuse) ; il est montré à part et n'est pas compté. Les trous de lecture de l'observateur (plusieurs numéros qui disparaissent puis reviennent ensemble, ou une séance lue « tout complet » un relevé sur deux) ne sont ni montrés ni comptés.</div></div></div></section>
+<section class="mv"><div class="mvw"><div class="box"><h2>Derniers mouvements (<span id="mvc">0</span>)<span id="mvf" style="font-weight:400;font-size:12px;margin-left:8px"></span></h2><div class="r hd"><div>heure</div><div>mouvement</div></div><div id="mvl" style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch"><div class="none">aucun mouvement vu dans les 12 dernières heures</div></div></div><div class="box"><h2>Activité par séance</h2><table class="st2"><thead><tr><th>Séance</th><th>🟨 libérés</th><th>🟥 pris</th></tr></thead><tbody id="stb"></tbody></table><div class="stn">Numéros vus libérés ou pris par d'autres usagers, d'après les relevés de l'observateur (tous horaires de la séance). Entre parenthèses : nos propres réservations et annulations, déjà retirées du total. ⚡ Mouvement éclair : un numéro pris puis libéré à nouveau en moins de 30 s (automate qui teste, ou lecture douteuse) ; il est montré à part et n'est pas compté. Les trous de lecture de l'observateur (plusieurs numéros qui disparaissent puis reviennent ensemble, ou une séance lue « tout complet » un relevé sur deux) ne sont ni montrés ni comptés.</div></div></div></section>
 <section class="ar"><div class="box"><h2>Toutes les réservations (tous les horaires)</h2>
 <div class="hd2"><button id="allbtn">🔄 Mettre à jour les réservations</button><span id="allstat"></span></div>
 <div class="hd2" id="allwho"></div>
@@ -136,7 +129,9 @@ function renderMoves(){ const shown=new Set(cur.days.map(z=>z.d)); if(MVF&&!show
   if(!L.length){ $("mvl").innerHTML='<div class="none">aucun mouvement enregistré pour ces séances</div>'; return; } const top=L[0].t+L[0].d+L[0].h+L[0].k;
   const tday=new Date().toDateString(); const tf=t=>{ const d=new Date(t); return d.toDateString()===tday?d.toLocaleTimeString("fr-FR"):d.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); };
   const txt=m=>dfr(m.d).replace(".","")+" "+m.h+" · <b>"+m.n.map(pad).join(" ")+"</b>";
-  $("mvl").innerHTML=L.map((m,i)=>m.k==="fl"?`<div class="r${i===0&&mvTop!==null&&top!==mvTop?" nw":""}"><div class="tm">${tf(m.t)}</div><div class="fl">⚡ mouvement éclair · ${txt(m)} pris puis relibéré en ${m.dt} s</div></div>`:`<div class="r${i===0&&mvTop!==null&&top!==mvTop?" nw":""}"><div class="tm">${tf(m.t)}</div><div class="${m.k==="lib"?"lib":""}">${m.k==="lib"?txt(m):""}</div><div class="${m.k==="pri"?"pri":""}">${m.k==="pri"?txt(m):""}</div></div>`).join("");
+  $("mvl").innerHTML=L.map((m,i)=>{ const nw=i===0&&mvTop!==null&&top!==mvTop?" nw":"";
+    if(m.k==="fl") return `<div class="r${nw}"><div class="tm">${tf(m.t)}</div><div class="fl">⚡ éclair · ${txt(m)} · pris puis relibéré en ${m.dt} s</div></div>`;
+    return `<div class="r${nw}"><div class="tm">${tf(m.t)}</div><div class="${m.k==="lib"?"lib":"pri"}">${m.k==="lib"?"🟨":"🟥"} ${txt(m)}</div></div>`; }).join("");
   mvTop=top; }
 function renderIdle(){ const now=window.__vt||Date.now(); const last=MV.length?MV[MV.length-1].t:null; const el=$("idle"), pl=$("idlep");
   if(!last){ el.textContent="plus de 12 h"; pl.className="pill p-idle"; return; }
@@ -180,45 +175,12 @@ function connect(){ try{ if(es) es.close(); }catch(e){}
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&(!es||es.readyState===2)) connect(); });
 window.addEventListener("hashchange",()=>location.reload());
 setInterval(()=>{const o=nextOpening(); $("nextopen").textContent=o?o.toLocaleString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"–"; render();},1000);
-/* ===== Rejouer une ouverture enregistrée (replays/*.json) ===== */
-const RPL=(location.hash.match(/^#replay=([\w-]+)/)||[])[1]||null;
-const rlabel=t=>new Date(t*1000).toLocaleString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-fetch("replays/index.json",{cache:"no-store"}).then(r=>r.ok?r.json():[]).then(list=>{
-  window.__RL=list; const dk=x=>new Date(x.first*1000).toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});   // date de SORTIE (tirage)
-  const byDay={}; list.forEach(x=>(byDay[dk(x)]=byDay[dk(x)]||[]).push(x));
-  const _tod=new Date().toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
-  const days=Object.keys(byDay).filter(k=>k<=_tod).sort().reverse().slice(0,4);   // tirages déjà passés, le plus récent d'abord
-  const main=a=>a.slice().sort((p,q)=>(q.events-p.events)||(q.books-p.books)||(p.first-q.first))[0];
-  const fday=k=>new Date(k+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"});
-  const sea=m=>(m.days&&m.days[0])?fday(m.days[0]):rlabel(m.first);   // date de SÉANCE visée
-  const curDay=RPL?(list.find(x=>x.id===RPL)||{}):{};
-  $("rpls").innerHTML=days.map((d,i)=>{ const m=main(byDay[d]); const on=curDay.id&&dk(curDay)===d;
-    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="tirage du ${fday(d)} — séance du ${(m.days&&m.days[0])||d}">⏪ S-${i+1} <span style="font-weight:400">${sea(m)}</span></a>`; }).join(" ");
-  if(curDay.id){ const same=byDay[dk(curDay)].slice().sort((p,q)=>p.first-q.first);
-    if(same.length>1) $("rmore").innerHTML="Autres moments du jour : "+same.map(x=>`<a href="#replay=${x.id}" class="${x.id===RPL?"on":""}">${new Date(x.first*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</a>`).join(" "); }
-}).catch(()=>{});
-function replay(id){
-  $("cstat").textContent="REJOUER (rien n'est envoyé)"; $("rbar").style.display="flex";
-  $("rexit").onclick=()=>{ location.hash=""; location.reload(); };
-  fetch("replays/"+id+".json",{cache:"no-store"}).then(r=>r.json()).then(R=>{
-    $("rtitle").textContent="Rejouer séance du "+((R.days&&R.days[0])?R.days[0]:rlabel(R.first))+" · sortie "+rlabel(R.first);
-    const M=R.msgs.slice().sort((a,b)=>a.time-b.time).map(m=>Object.assign({_v:m.time*1000},m));
-    (R.suite||[]).forEach((m,k)=>M.push(Object.assign({_v:(R.end+2+2*k)*1000,_suite:true},m))); const END=(R.end+((R.suite||[]).length?2+2*R.suite.length:0))*1000; let vt=R.start*1000, sp=4, i=0, last=Date.now();
-    const sb=v=>{ sp=v; document.querySelectorAll("#rbar [data-sp]").forEach(b=>b.classList.toggle("on",+b.dataset.sp===v)); $("rpause").classList.toggle("on",v===0); };
-    document.querySelectorAll("#rbar [data-sp]").forEach(b=>b.onclick=()=>sb(+b.dataset.sp)); $("rpause").onclick=()=>sb(sp?0:4);
-    setInterval(()=>{ const now=Date.now(); vt+=(now-last)*sp; last=now; if(vt>END) vt=END; window.__vt=vt;
-      while(i<M.length&&M[i]._v<=vt){ if(M[i]._suite) $("rmore").innerHTML="Suite (plus tard) : "+new Date(M[i].time*1000).toLocaleTimeString("fr-FR")+" — "+((M[i].message||"").includes("e=cancel")?"annulation":"réservation"); handle(Object.assign({event:"message"},M[i])); i++; }
-      $("rclock").textContent=new Date(vt).toLocaleTimeString("fr-FR");
-      $("rprog").style.width=Math.min(100,(vt-R.start*1000)/(END-R.start*1000)*100)+"%";
-      if(vt>=END&&i>=M.length) $("cstat").textContent="REJOUER : terminé"; render(); },100);
-  }).catch(()=>{ $("cstat").textContent="enregistrement introuvable"; });
-}
 if(location.hash==="#demo"){ $("demob").style.display="block"; $("cstat").textContent="démo";
   const t=Date.now()-65000; const A=(a)=>a;
   prev={v:1,by:"nat7",t:t-60000,days:[{d:"2026-11-03",s:"14:00",x:{"14:00":"absent","14:15":"absent","14:30":[9],"14:45":[3,7,11]}},{d:"2026-11-04",s:"14:00",x:{"14:00":"absent","14:15":[],"14:30":[2,6,8,12],"14:45":[1,2,3,4,5,6,7,8,9,10,11,12]}},{d:"2026-11-05",s:"14:00",x:{"14:00":"absent","14:15":"absent","14:30":[6,8,12],"14:45":[1,2,3,4,5,6,7,8,9,10,11,12]}},{d:"2026-11-07",s:"10:00",x:{"10:00":"absent","10:15":"absent","10:30":[],"10:45":[2,9]}}]};
   {const b=JSON.parse(JSON.stringify(prev)); const st=[[0,"14:30",[9,4]],[3,"10:15",[8]],[3,"10:15",[]],[1,"14:15",[3]],[1,"14:15",[]],[2,"14:30",[6,8,12,1]],[0,"14:45",[3,7,11,2]]]; let q=JSON.parse(JSON.stringify(prev)); q.t=t-3600000; let tt=q.t; for(const [i,h,v] of st){ const r=JSON.parse(JSON.stringify(q)); tt+=400000; r.t=tt; r.days[i].x[h]=v; addMoves(q,r); q=r; } addMoves(q,prev);}
   cur=JSON.parse(JSON.stringify(prev)); cur.t=t; cur.days[1].x["14:15"]=[12]; cur.days[3].x["10:30"]=[5]; cur.days[1].x["14:30"]=[2,8]; cur.days[0].x["14:45"]=[3,11]; addMoves(prev,cur); render();
-} else if(RPL) replay(RPL); else { loadMoveFiles(); connect(); }
+} else { loadMoveFiles(); connect(); }
 
 /* ===== Toutes les réservations (v23c) ===== */
 const WHO={N:"Nathalie",L:"Lalia",A:"Anthony",M:"Thomas"}; const ALLR={};
