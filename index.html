@@ -229,13 +229,14 @@ function nextReload(p){ if(!p[6]||!(p[7]>0)||p[5]==="pause"||p[5]==="arrete") re
 
 function renderHealth(){ const el = $("health"); if(!el) return;
   if(!CTRL_ping.t){ el.style.display = "none"; return; }
-  const bad = CTRL_prob && CTRL_prob.t >= CTRL_ping.t - 2000;   /* un bilan PROBLÈME lié au dernier contrôle */
+  const fresh = CTRL_prob && CTRL_prob.t >= CTRL_ping.t - 2000;   /* un bilan lié au dernier contrôle */
+  const bad = fresh && (CTRL_prob.missing.length > 0 || CTRL_prob.ready < CTRL_prob.total);   /* rouge seulement s'il manque vraiment quelqu'un */
   const age = Math.round((Date.now() - CTRL_ping.t)/60000);
   const when = new Date(CTRL_ping.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (age>0 ? " (il y a "+age+" min)" : " (à l'instant)");
   el.style.display = ""; el.className = "pageinfo " + (bad ? "bad" : "ok");
   el.innerHTML = bad
     ? "⚠ <b>Santé des profils</b> — contrôle " + when + " : <b>" + CTRL_prob.ready + "/" + CTRL_prob.total + " prêts</b> · ne répondent pas : <b>" + CTRL_prob.missing.join(", ") + "</b>"
-    : "✓ <b>Santé des profils</b> — contrôle " + when + " : <b>" + CTRL_ping.pongs + " profils présents</b>";
+    : "✓ <b>Santé des profils</b> — contrôle " + when + " : <b>" + (fresh ? CTRL_prob.ready + "/" + CTRL_prob.total + " prêts" : CTRL_ping.pongs + " profils présents") + "</b>";
 }
 function render(){
   $("nmsg").textContent = nmsg; renderHealth();
