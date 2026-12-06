@@ -327,7 +327,7 @@ fetch("replays/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).t
   const main=a=>a.slice().sort((p,q)=>(q.events-p.events)||(q.books-p.books)||(p.first-q.first))[0];
   const curDay=RPL?(list.find(x=>x.id===RPL)||{}):{};
   $("rpls").innerHTML=days.map((d,i)=>{ const m=main(byDay[d]); const on=curDay.id&&dk(curDay)===d;
-    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="${byDay[d].length} moment(s) enregistré(s)">⏪ J-${i+1} <span style="font-weight:400">${new Date(m.first*1000).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</span></a>`; }).join(" ");
+    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="séance du ${m.days&&m.days[0]?m.days[0]:"?"} (sortie ${new Date(m.first*1000).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})})">⏪ J-${i+1} <span style="font-weight:400">${(m.days&&m.days[0]?new Date(m.days[0]+"T12:00:00"):new Date(m.first*1000)).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</span></a>`; }).join(" ");
   if(curDay.id){ const same=byDay[dk(curDay)].slice().sort((p,q)=>p.first-q.first);
     if(same.length>1) $("rmore").innerHTML="Autres moments du jour : "+same.map(x=>`<a href="#replay=${x.id}" class="${x.id===RPL?"on":""}">${new Date(x.first*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</a>`).join(" "); }
 }).catch(() => {});
@@ -335,7 +335,7 @@ function replay(id){
   $("cdot").className = "dot on"; $("cstat").textContent = "REJOUER (rien n'est envoyé)"; $("rbar").style.display = "flex";
   $("rexit").onclick = () => { location.hash = ""; location.reload(); };
   fetch("replays/" + id + ".json",{cache:"no-store"}).then(r => r.json()).then(R => {
-    $("rtitle").textContent = "Rejouer : " + rlabel(R.first) + (R.src === "moves" ? " · reconstitué (vue obs1, numéros seulement, sans profil)" : "");
+    $("rtitle").textContent = "Rejouer séance du " + ((R.days && R.days[0]) ? R.days[0] : rlabel(R.first)) + " · sortie " + rlabel(R.first) + (R.src === "moves" ? " · reconstitué (vue obs1, numéros seulement, sans profil)" : "");
     const M = R.msgs.filter(m => m.topic === "laressourcerie").sort((a,b) => a.time - b.time).map(m => Object.assign({_v:m.time*1000}, m));
     (R.suite||[]).forEach((m,k) => M.push(Object.assign({_v:(R.end+2+2*k)*1000, _suite:true}, m))); const END = (R.end + ((R.suite||[]).length ? 2+2*R.suite.length : 0))*1000;
     let vt = R.start*1000, sp = 4, i = 0, last = Date.now();
