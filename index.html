@@ -35,6 +35,7 @@ h2{margin:0 0 8px;font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:13px}
 .pageinfo{grid-column:1/-1;padding:8px 13px;font-size:12.5px;line-height:1.4;color:var(--mute);background:var(--card);border:1px solid var(--line);border-left:3px solid #e9a93a;border-radius:8px}.pageinfo a{color:inherit;font-weight:700}.pageinfo b{color:var(--ink)}
 .placesbox{max-height:360px;overflow-y:auto}.placesbox thead th{position:sticky;top:0;background:var(--card);z-index:1}
+#health.ok{border-left-color:var(--green)}#health.bad{border-left-color:var(--red);background:var(--red2)}#health b{color:var(--ink)}
 @media (max-width:700px){#profs thead{display:none}
  #profs tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:6px 9px;background:var(--card)}
  #profs tr.absent{opacity:.5}
@@ -81,6 +82,7 @@ tr.r14 td{font-weight:700}
 <div id="bar"><div id="last"><span class="mute">En attente du premier message…</span></div><div class="mini" id="mini"></div></div></div>
 <main>
   <div class="pageinfo">🏁 <b>Course en cours</b> — qui attrape quoi pendant la sortie (nos profils et le gagnant). Pour l'état libre/pris sur tous les horaires, va sur <a href="dispo.html">📅 Créneaux disponibles</a>.</div>
+  <div id="health" class="pageinfo" style="display:none"></div>
   <section class="span8"><h2>Course en cours – <span id="curdate" class="mute">aucune activité d'ouverture récente</span></h2>
     <div class="nums" id="nums"></div>
     <div class="note">Pour chaque numéro : profils qui l'ont choisi / arrivés au formulaire, puis le gagnant. Calculé sur les messages ntfy de la séance la plus récente.</div>
@@ -171,6 +173,7 @@ const races = {}; // date -> {n -> {choice:Set, form:Set, won:role}}
 /* annulations ou réservations faites à la main, que nos profils n'annoncent pas sur ntfy */
 const HIST0 = [{t:new Date("2026-11-28T09:37:58+01:00").getTime(), role:"à la main (Lalia)", d:"2026-11-28", n:2, kind:"annulation", dry:false}];
 const hist = []; let feed = []; const feedSeen = new Set(); let FF = null; const FEEDCAP = 2000;
+let CTRL = null;   /* dernier bilan du contrôle des profils par obs1 : {t, ready, total, missing[]} */
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,"0");
 const hm = t => new Date(t).toLocaleTimeString("fr-FR");
@@ -201,7 +204,7 @@ function feedItem(m){
   return {id:m.id, t:tt, role, txt, cls, d};
 }
 function feedAdd(m){ if(!m || !m.id || feedSeen.has(m.id)) return false; feedSeen.add(m.id);
-  const g = parseTag(m.message); if(g && (g.e==="mine"||g.e==="allres"||g.e==="scan")) return false;   /* relectures de contrôle (mes places / toutes les réservations / relecture demandée) : plomberie, pas affichées dans le fil ; elles tiennent quand même les places et le tableau des réservations à jour */
+  const g = parseTag(m.message); if(g && (g.e==="mine"||g.e==="allres"||g.e==="scan"||g.e==="pong")) return false;   /* relectures de contrôle + réponses « pong » au contrôle : plomberie, hors du fil (le bilan du contrôle, lui, reste affiché) */
   feed.push(feedItem(m)); return true; }
 function feedTrim(){ feed.sort((a,b) => b.t - a.t); if(feed.length > FEEDCAP) feed.length = FEEDCAP; }
 function loadFeedFiles(){
@@ -215,6 +218,10 @@ function handle(m){
   if(!m || m.event !== "message" || seen.has(m.id)) return; seen.add(m.id); lastId = m.id; nmsg++;
   { const g0 = parseTag(m.message); if(g0 && g0.e==="allres") allresAdd(g0, (m.time||0)*1000); }
   { const g0 = parseTag(m.message); if(g0 && g0.e==="mine" && g0.d && !g0.dry && (g0.p==="N"||g0.p==="L"||g0.p==="M") && (g0.t||0) > snapT && (g0.t||0) >= (PLT[g0.d+"|"+g0.p]||0)){ const pl = places[g0.d] || (places[g0.d] = {N:[],L:[]}); pl[g0.p] = (g0.o && g0.o!=="0") ? String(g0.o).split(".").map(Number) : []; PLT[g0.d+"|"+g0.p] = g0.t; } }   /* v23c : relecture du site = places réelles · 03/12 : aussi Thomas (thomas-maison, rep3e toutes les 4 min), pour rattraper une annulation dont le message ntfy se serait perdu */
+  { const b = String(m.message||""); const mc = b.match(/(\d+)\s*\/\s*(\d+)\s*profils?\s*pr[eê]ts/i);   /* bilan du contrôle des profils (obs1) */
+    if(mc){ const miss = (b.match(/NE R[ÉE]PONDENT PAS\s*:?\s*([^\n]+)/i)||[])[1];
+      CTRL = { t:(m.time||0)*1000, ready:+mc[1], total:+mc[2], missing: miss ? miss.trim().replace(/[.\s]+$/,"").split(/[,\s]+/).filter(Boolean) : [] }; } }
+  { const gp = parseTag(m.message); if(gp && gp.e==="pong" && prof[gp.r]){ prof[gp.r].pong = gp.t || (m.time||0)*1000; prof[gp.r].pongV = gp.v; } }
   const t = (m.time||0)*1000; const title = String(m.title||""); const g = parseTag(m.message);
   const rm = title.match(/La Gerbe – ([a-z]+\d+)\s*:\s*(.*)$/); const role = (g && g.r) || (rm && rm[1]) || "?";
   const tt = (g && g.t) || t; let txt, cls = "";
@@ -249,8 +256,16 @@ let pending = false; function schedule(){ if(!pending){ pending = true; requestA
 const MODE = {1:["t-reel","réel"],0:["t-blanc","à blanc"],pause:["t-pause","en pause"],arrete:["t-arr","arrêté"]};
 function nextReload(p){ if(!p[6]||!(p[7]>0)||p[5]==="pause"||p[5]==="arrete") return null; const st = Date.parse(p[6]), per = p[7]*60000; let n = st + per; while(n < Date.now()) n += per; return n; }
 
+function renderHealth(){ const el = $("health"); if(!el) return;
+  if(!CTRL){ el.style.display = "none"; return; }
+  const age = Math.round((Date.now() - CTRL.t)/60000); const bad = CTRL.missing.length > 0;
+  el.style.display = ""; el.className = "pageinfo " + (bad ? "bad" : "ok");
+  el.innerHTML = (bad ? "⚠ " : "✓ ") + "<b>Santé des profils</b> — dernier contrôle " +
+    new Date(CTRL.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (age>0 ? " (il y a "+age+" min)" : " (à l'instant)") +
+    " : <b>" + CTRL.ready + "/" + CTRL.total + " prêts</b>" + (bad ? " · ne répondent pas : <b>" + CTRL.missing.join(", ") + "</b>" : "");
+}
 function render(){
-  $("nmsg").textContent = nmsg;
+  $("nmsg").textContent = nmsg; renderHealth();
   // profils
   $("profs").innerHTML = P.map(p => { const s = prof[p[0]], nr = nextReload(p); const fl = s.flash && Date.now()-s.flash < 2500 ? " flash" : "";
     return `<tr class="${p[8]?"":"absent"}${fl}"><td data-l="Profil"><b>${p[0]}</b></td><td data-l="PC"><span class="tag t-${p[1]}">PC ${p[1]}</span></td><td class="hm" data-l="Compte">${p[2]}</td><td data-l="Cible">${esc(p[3])}</td>`+
