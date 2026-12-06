@@ -173,7 +173,7 @@ const races = {}; // date -> {n -> {choice:Set, form:Set, won:role}}
 /* annulations ou réservations faites à la main, que nos profils n'annoncent pas sur ntfy */
 const HIST0 = [{t:new Date("2026-11-28T09:37:58+01:00").getTime(), role:"à la main (Lalia)", d:"2026-11-28", n:2, kind:"annulation", dry:false}];
 const hist = []; let feed = []; const feedSeen = new Set(); let FF = null; const FEEDCAP = 2000;
-let CTRL = null;   /* dernier bilan du contrôle des profils par obs1 : {t, ready, total, missing[]} */
+let CTRL_ping = {t:0, k:null, pongs:0}, CTRL_prob = null;   /* contrôle des profils : dernier ping + nb de réponses, et dernier bilan PROBLÈME (obs1 ne publie un bilan que s'il manque quelqu'un) */
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,"0");
 const hm = t => new Date(t).toLocaleTimeString("fr-FR");
@@ -218,10 +218,12 @@ function handle(m){
   if(!m || m.event !== "message" || seen.has(m.id)) return; seen.add(m.id); lastId = m.id; nmsg++;
   { const g0 = parseTag(m.message); if(g0 && g0.e==="allres") allresAdd(g0, (m.time||0)*1000); }
   { const g0 = parseTag(m.message); if(g0 && g0.e==="mine" && g0.d && !g0.dry && (g0.p==="N"||g0.p==="L"||g0.p==="M") && (g0.t||0) > snapT && (g0.t||0) >= (PLT[g0.d+"|"+g0.p]||0)){ const pl = places[g0.d] || (places[g0.d] = {N:[],L:[]}); pl[g0.p] = (g0.o && g0.o!=="0") ? String(g0.o).split(".").map(Number) : []; PLT[g0.d+"|"+g0.p] = g0.t; } }   /* v23c : relecture du site = places réelles · 03/12 : aussi Thomas (thomas-maison, rep3e toutes les 4 min), pour rattraper une annulation dont le message ntfy se serait perdu */
-  { const b = String(m.message||""); const mc = b.match(/(\d+)\s*\/\s*(\d+)\s*profils?\s*pr[eê]ts/i);   /* bilan du contrôle des profils (obs1) */
+  { const gp = parseTag(m.message); const tp = (gp && gp.t) || (m.time||0)*1000;
+    if(gp && gp.e==="ping"){ CTRL_ping = { t:tp, k:gp.k||null, pongs:0 }; }
+    else if(gp && gp.e==="pong"){ if(!CTRL_ping.k || gp.k===CTRL_ping.k) CTRL_ping.pongs++; if(prof[gp.r]){ prof[gp.r].pong = tp; prof[gp.r].pongV = gp.v; } }
+    const b = String(m.message||""); const mc = b.match(/(\d+)\s*\/\s*(\d+)\s*profils?\s*pr[eê]ts/i);   /* bilan PROBLÈME publié par obs1 */
     if(mc){ const miss = (b.match(/NE R[ÉE]PONDENT PAS\s*:?\s*([^\n]+)/i)||[])[1];
-      CTRL = { t:(m.time||0)*1000, ready:+mc[1], total:+mc[2], missing: miss ? miss.trim().replace(/[.\s]+$/,"").split(/[,\s]+/).filter(Boolean) : [] }; } }
-  { const gp = parseTag(m.message); if(gp && gp.e==="pong" && prof[gp.r]){ prof[gp.r].pong = gp.t || (m.time||0)*1000; prof[gp.r].pongV = gp.v; } }
+      CTRL_prob = { t:(m.time||0)*1000, ready:+mc[1], total:+mc[2], missing: miss ? miss.trim().replace(/[.\s]+$/,"").split(/[,\s]+/).filter(Boolean) : [] }; } }
   const t = (m.time||0)*1000; const title = String(m.title||""); const g = parseTag(m.message);
   const rm = title.match(/La Gerbe – ([a-z]+\d+)\s*:\s*(.*)$/); const role = (g && g.r) || (rm && rm[1]) || "?";
   const tt = (g && g.t) || t; let txt, cls = "";
@@ -257,12 +259,14 @@ const MODE = {1:["t-reel","réel"],0:["t-blanc","à blanc"],pause:["t-pause","en
 function nextReload(p){ if(!p[6]||!(p[7]>0)||p[5]==="pause"||p[5]==="arrete") return null; const st = Date.parse(p[6]), per = p[7]*60000; let n = st + per; while(n < Date.now()) n += per; return n; }
 
 function renderHealth(){ const el = $("health"); if(!el) return;
-  if(!CTRL){ el.style.display = "none"; return; }
-  const age = Math.round((Date.now() - CTRL.t)/60000); const bad = CTRL.missing.length > 0;
+  if(!CTRL_ping.t){ el.style.display = "none"; return; }
+  const bad = CTRL_prob && CTRL_prob.t >= CTRL_ping.t - 2000;   /* un bilan PROBLÈME lié au dernier contrôle */
+  const age = Math.round((Date.now() - CTRL_ping.t)/60000);
+  const when = new Date(CTRL_ping.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (age>0 ? " (il y a "+age+" min)" : " (à l'instant)");
   el.style.display = ""; el.className = "pageinfo " + (bad ? "bad" : "ok");
-  el.innerHTML = (bad ? "⚠ " : "✓ ") + "<b>Santé des profils</b> — dernier contrôle " +
-    new Date(CTRL.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (age>0 ? " (il y a "+age+" min)" : " (à l'instant)") +
-    " : <b>" + CTRL.ready + "/" + CTRL.total + " prêts</b>" + (bad ? " · ne répondent pas : <b>" + CTRL.missing.join(", ") + "</b>" : "");
+  el.innerHTML = bad
+    ? "⚠ <b>Santé des profils</b> — contrôle " + when + " : <b>" + CTRL_prob.ready + "/" + CTRL_prob.total + " prêts</b> · ne répondent pas : <b>" + CTRL_prob.missing.join(", ") + "</b>"
+    : "✓ <b>Santé des profils</b> — contrôle " + when + " : <b>" + CTRL_ping.pongs + " profils présents</b>";
 }
 function render(){
   $("nmsg").textContent = nmsg; renderHealth();
