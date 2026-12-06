@@ -33,6 +33,14 @@ h2{margin:0 0 8px;font-size:15px}
 .scroll{overflow-x:auto}
 @media (max-width:700px){header{padding:6px 10px;gap:4px 6px}header h1{font-size:15px;width:100%}.pill{font-size:11.5px;padding:2px 8px}main{padding:10px 8px 30px;gap:10px}section{padding:10px}.hm{display:none}th,td{padding:5px 6px}header h1{font-size:16px}}
 table{border-collapse:collapse;width:100%;font-size:13px}
+@media (max-width:700px){#profs thead{display:none}
+ #profs tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:6px 9px;background:var(--card)}
+ #profs tr.absent{opacity:.5}
+ #profs td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;font-size:12px;text-align:right}
+ #profs td.hm{display:flex}
+ #profs td::before{content:attr(data-l);color:var(--mute);font-weight:600;text-align:left;flex:0 0 auto}
+ #profs td:first-child{font-size:15px;justify-content:flex-start;border-bottom:1px solid var(--line);padding:0 0 4px;margin-bottom:4px}
+ #profs td:first-child::before{content:""}}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{font-size:12px;color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}
 tr.absent td{color:var(--mute);opacity:.6}
@@ -235,10 +243,10 @@ function render(){
   $("nmsg").textContent = nmsg;
   // profils
   $("profs").innerHTML = P.map(p => { const s = prof[p[0]], nr = nextReload(p); const fl = s.flash && Date.now()-s.flash < 2500 ? " flash" : "";
-    return `<tr class="${p[8]?"":"absent"}${fl}"><td><b>${p[0]}</b></td><td><span class="tag t-${p[1]}">PC ${p[1]}</span></td><td class="hm">${p[2]}</td><td>${esc(p[3])}</td>`+
-      `<td>${p[8] ? `<span class="tag ${MODE[p[5]][0]}">${MODE[p[5]][1]}</span> <span class="mute">${p[4]}</span>` : `<span class="mute">pas encore créé</span>`}</td>`+
-      `<td class="hm">${p[6] ? hm(Date.parse(p[6])).slice(0,5) : "–"}</td><td>${nr ? hm(nr).slice(0,5) + ` <span class="mute">(dans ${Math.round((nr-Date.now())/60000)} min)</span>` : "–"}</td>`+
-      `<td class="${s.cls||""}">${esc(s.last||"")}</td><td>${s.lastT ? hm(s.lastT) : ""}</td><td class="hm">${s.n||""}</td></tr>`; }).join("");
+    return `<tr class="${p[8]?"":"absent"}${fl}"><td data-l="Profil"><b>${p[0]}</b></td><td data-l="PC"><span class="tag t-${p[1]}">PC ${p[1]}</span></td><td class="hm" data-l="Compte">${p[2]}</td><td data-l="Cible">${esc(p[3])}</td>`+
+      `<td data-l="Mode">${p[8] ? `<span class="tag ${MODE[p[5]][0]}">${MODE[p[5]][1]}</span> <span class="mute">${p[4]}</span>` : `<span class="mute">pas encore créé</span>`}</td>`+
+      `<td class="hm" data-l="Depuis">${p[6] ? hm(Date.parse(p[6])).slice(0,5) : "–"}</td><td data-l="Relance estimée">${nr ? hm(nr).slice(0,5) + ` <span class="mute">(dans ${Math.round((nr-Date.now())/60000)} min)</span>` : "–"}</td>`+
+      `<td class="${s.cls||""}" data-l="Dernière action">${esc(s.last||"")}</td><td data-l="Heure">${s.lastT ? hm(s.lastT) : ""}</td><td class="hm" data-l="Actions reçues">${s.n||""}</td></tr>`; }).join("");
   $("snapnote").textContent = "Mode, démarrage et relance : " + SNAP.label + " (relance estimée d'après le cycle de chaque profil). Dernière action : en direct depuis ntfy (messages des 12 dernières heures).";
   // places
   const mainH = d => new Date(d+"T12:00:00").getDay()===6 ? "10:00" : "14:00";   /* Thomas : places de l'horaire principal, d'après ses relectures */
