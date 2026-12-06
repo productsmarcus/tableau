@@ -92,7 +92,7 @@ tr.r14 td{font-weight:700}
   <section class="span12"><h2>Toutes les réservations (tous les horaires)</h2>
     <div class="allhead"><button id="allbtn">🔄 Mettre à jour les réservations</button><span id="allstat" class="mute"></span></div>
     <div id="allwho" class="allhead"></div>
-    <div class="scroll"><table><thead><tr><th>Séance</th><th>Heure</th><th>N°</th><th>Personne</th></tr></thead><tbody id="allres"><tr><td colspan="4" class="mute">Aucun relevé reçu dans les 12 dernières heures : appuie sur le bouton.</td></tr></tbody></table></div>
+    <div class="scroll placesbox"><table><thead><tr><th>Séance</th><th>Heure</th><th>N°</th><th>Personne</th></tr></thead><tbody id="allres"><tr><td colspan="4" class="mute">Aucun relevé reçu dans les 12 dernières heures : appuie sur le bouton.</td></tr></tbody></table></div>
     <div class="note">Le bouton demande à nat2 (Nathalie), lal1 (Lalia), ant1 (Anthony) et thomas (Thomas) de relire « Mes réservations » (environ 30 s ; un relevé toutes les 2 min au plus). En gras : l'horaire principal de la séance (14:00, ou 10:00 le samedi).</div>
   </section>
   <section class="span12"><h2>Profils (PC maison et PC bureau)</h2>
@@ -338,9 +338,9 @@ function allresAdd(g, t){ const p = g.p; if(!WHO[p]) return; const tt = g.t || t
   const list = (g.o && g.o !== "0") ? String(g.o).split(".").map(x => ({d:x.slice(0,4)+"-"+x.slice(4,6)+"-"+x.slice(6,8), h:x.slice(8,10)+":"+x.slice(10,12), n:+x.slice(13)})) : [];
   ALLR[p] = {t:tt, list, dry:!!g.dry, r:g.r}; allresRender(); schedule(); }
 function allresRender(){
-  const today = new Date().toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"}); const rows = [];
-  for(const p in ALLR) for(const x of ALLR[p].list) if(x.d >= today) rows.push(Object.assign({p}, x));
-  rows.sort((a,b) => (a.d+a.h+pad(a.n)).localeCompare(b.d+b.h+pad(b.n)) || a.p.localeCompare(b.p));
+  const rows = [];
+  for(const p in ALLR) for(const x of ALLR[p].list) rows.push(Object.assign({p}, x));   /* tout l'historique disponible */
+  rows.sort((a,b) => b.d.localeCompare(a.d) || (a.h+pad(a.n)).localeCompare(b.h+pad(b.n)) || a.p.localeCompare(b.p));   /* date décroissante */
   const main = d => { const wd = new Date(d+"T12:00:00").getDay(); return wd===6 ? "10:00" : "14:00"; };
   $("allres").innerHTML = rows.length ? rows.map(r => '<tr class="'+(r.h===main(r.d)?"r14":"")+'"><td>'+dfr(r.d)+'</td><td>'+r.h+'</td><td>'+pad(r.n)+'</td><td><span class="who w-'+r.p+'">'+WHO[r.p]+'</span></td></tr>').join("") : '<tr><td colspan="4" class="mute">Aucune réservation à venir dans les relevés reçus.</td></tr>';
   $("allwho").innerHTML = Object.keys(WHO).map(p => '<span><span class="who w-'+p+'">'+WHO[p]+'</span> '+(ALLR[p] ? '<span class="mute">relevé '+new Date(ALLR[p].t).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"})+(ALLR[p].dry?" (test)":"")+' · '+ALLR[p].list.filter(x=>x.d>=today).length+' résa</span>' : '<span class="mute">pas de relevé</span>')+'</span>').join("");
