@@ -321,14 +321,16 @@ function demo(){
 const RPL = (location.hash.match(/^#replay=([\w-]+)/)||[])[1] || null;
 const rlabel = t => new Date(t*1000).toLocaleString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
 fetch("replays/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).then(list => {
-  window.__RL=list; const dk=x=>(x.days&&x.days[0])?x.days[0]:new Date(x.first*1000).toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
+  window.__RL=list; const dk=x=>new Date(x.first*1000).toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});   // date de SORTIE (tirage)
   const byDay={}; list.forEach(x=>(byDay[dk(x)]=byDay[dk(x)]||[]).push(x));
   const _tod=new Date().toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
-  const days=Object.keys(byDay).filter(k=>k<=_tod).sort().reverse().slice(0,4);   // séances déjà passées, la plus récente d'abord
+  const days=Object.keys(byDay).filter(k=>k<=_tod).sort().reverse().slice(0,4);   // tirages déjà passés, le plus récent d'abord
   const main=a=>a.slice().sort((p,q)=>(q.events-p.events)||(q.books-p.books)||(p.first-q.first))[0];
+  const fday=k=>new Date(k+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"});
+  const sea=m=>(m.days&&m.days[0])?fday(m.days[0]):rlabel(m.first);   // date de SÉANCE visée
   const curDay=RPL?(list.find(x=>x.id===RPL)||{}):{};
   $("rpls").innerHTML=days.map((d,i)=>{ const m=main(byDay[d]); const on=curDay.id&&dk(curDay)===d;
-    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="séance du ${d} (sortie ${new Date(m.first*1000).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})})">⏪ S-${i+1} <span style="font-weight:400">${new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</span></a>`; }).join(" ");
+    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="tirage du ${fday(d)} — séance du ${(m.days&&m.days[0])||d}">⏪ S-${i+1} <span style="font-weight:400">${sea(m)}</span></a>`; }).join(" ");
   if(curDay.id){ const same=byDay[dk(curDay)].slice().sort((p,q)=>p.first-q.first);
     if(same.length>1) $("rmore").innerHTML="Autres moments du jour : "+same.map(x=>`<a href="#replay=${x.id}" class="${x.id===RPL?"on":""}">${new Date(x.first*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</a>`).join(" "); }
 }).catch(() => {});
