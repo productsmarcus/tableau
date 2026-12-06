@@ -10,7 +10,7 @@ import json, os, re, sys, urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-TOPICS = "laressourcerie,laressourcerie-dispo,laressourcerie-hist"
+TOPICS = "laressourcerie,laressourcerie-dispo"
 URL = f"https://ntfy.sh/{TOPICS}/json?poll=1&since=12h"
 OUT = os.path.join(os.path.dirname(__file__), "..", "replays")
 PARIS = ZoneInfo("Europe/Paris")
@@ -132,7 +132,7 @@ def main():
         added += 1
         print("ajouté", rid, len(window), "messages")
 
-    synth_from_moves(hist_owners(msgs))   # replays reconstruits depuis les mouvements d'obs1 (séances sans events book), attribués N/L/T via laressourcerie-hist
+    synth_from_moves(allres_owners(msgs))   # replays reconstruits depuis les mouvements d'obs1, attribués N/L/T via les relectures allres (places finales)
 
     # index (les plus récents d'abord)
     idx = []
@@ -287,30 +287,37 @@ def main_hour(d):
     return "10:00" if wd == 5 else "14:00"
 
 
-def hist_owners(msgs):
-    """Depuis laressourcerie-hist (lgObxHist publié par obs1) : date de séance -> {numéro: 'N'/'L'/'M'}.
-    Donne le « qui » (Nathalie/Lalia/Thomas) à attacher aux replays reconstruits."""
-    owners, best = {}, {}
+def allres_owners(msgs):
+    """Depuis les relectures allres (laressourcerie) : places FINALES (après répartition).
+    date de séance -> {numéro: 'N'/'L'/'M'}. On garde la dernière relecture par personne.
+    Format d'un item de o : AAAAMMJJHHMM-NN (séparés par des points)."""
+    latest = {}
     for m in msgs:
-        if m.get("topic") != "laressourcerie-hist":
+        if m.get("topic") != "laressourcerie":
             continue
+        g = tag(m["message"]) or {}
+        if g.get("e") != "allres" or not g.get("p"):
+            continue
+        p = g["p"]
         try:
-            payload = json.loads(m["message"])
+            t = int(g.get("t") or 0)
         except Exception:
+            t = 0
+        if p not in latest or t > latest[p][0]:
+            latest[p] = (t, g.get("o") or "")
+    owners = {}
+    for p, (t, o) in latest.items():
+        if p not in ("N", "L", "M") or not o or o == "0":
             continue
-        mt = m.get("time", 0)
-        for e in (payload.get("h") or []):
-            d = e.get("d")
-            if not d or (d in best and best[d] > mt):
+        for item in o.split("."):
+            if "-" not in item or len(item) < 13:
                 continue
-            o = {}
-            for n in (e.get("N") or []):
-                o[int(n)] = "N"
-            for n in (e.get("L") or []):
-                o[int(n)] = "L"
-            for n in (e.get("T") or []):
-                o[int(n)] = "M"           # Thomas = p=M (comme le tableau)
-            owners[d], best[d] = o, mt
+            d = item[0:4] + "-" + item[4:6] + "-" + item[6:8]
+            try:
+                n = int(item.split("-", 1)[1])
+            except Exception:
+                continue
+            owners.setdefault(d, {})[n] = p
     return owners
 
 
@@ -352,26 +359,24 @@ def synth_from_moves(owners=None):
             continue
         own_map = owners.get(date, {})
         NAME = {"N": "Nathalie", "L": "Lalia", "M": "Thomas"}
-        taken, msgs = set(), []
+        firsttake = {}                       # numéro -> 1re prise (on ignore les libérations/transferts = pas de retour en arrière)
         for e in em:
-            tms = e["t"]
-            for n in e["n"]:
-                if e["k"] == "pri":
-                    ev = "book"; taken.add(n)
-                elif e["k"] == "lib" and n in taken:
-                    ev = "cancel"; taken.discard(n)
-                else:
-                    continue                 # 1re apparition d'un numéro libre : pas un événement
-                own = own_map.get(n)
-                role = NAME.get(own, "autre")
-                ptag = (" p=" + own) if own in ("N", "L", "M") else ""
-                msgs.append({"id": f"{date}-{e['h']}-{ev}-{n}-{tms}",
-                             "time": tms // 1000, "topic": "laressourcerie", "title": "obs1",
-                             "message": f"#lg e={ev}{ptag} r={role} d={date} h={e['h']} n={n} t={tms}"})
-        if not msgs:
+            if e["k"] == "pri":
+                for n in e["n"]:
+                    firsttake.setdefault(n, e["t"])
+        if not firsttake:
             continue
-        first = em[0]["t"] / 1000.0
-        last = em[-1]["t"] / 1000.0
+        msgs = []
+        for n in sorted(firsttake, key=lambda n: firsttake[n]):   # chaque numéro pris une fois, par son détenteur FINAL
+            tms = firsttake[n]
+            own = own_map.get(n)
+            role = NAME.get(own, "autre")
+            ptag = (" p=" + own) if own in ("N", "L", "M") else ""
+            msgs.append({"id": f"{date}-{mh}-book-{n}-{tms}",
+                         "time": tms // 1000, "topic": "laressourcerie", "title": "obs1",
+                         "message": f"#lg e=book{ptag} r={role} d={date} h={mh} n={n} t={tms}"})
+        first = min(firsttake.values()) / 1000.0
+        last = max(firsttake.values()) / 1000.0
         loc = datetime.fromtimestamp(first, PARIS)
         rid = loc.strftime("%Y-%m-%d_%H%M")
         path = os.path.join(OUT, rid + ".json")
