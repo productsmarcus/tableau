@@ -185,7 +185,11 @@ function feedItem(m){
   const t = (m.time||0)*1000; const title = String(m.title||""); const g = parseTag(m.message);
   const rm = title.match(/La Gerbe – ([a-z]+\d+)\s*:\s*(.*)$/); const role = (g && g.r) || (rm && rm[1]) || "?";
   const tt = (g && g.t) || t; let txt, cls = "";
-  if(g && g.e){
+  if(g && g.e==="mine"){   /* relecture « Mes réservations » : n = nombre de résa (pas un n° de créneau), o = la liste */
+    const nums = (g.o && g.o!=="0") ? String(g.o).split(".").filter(Boolean).map(x => pad(+x.slice(13))).join(", ") : null;
+    txt = "réservations relues : " + (nums || "aucune") + (g.d ? " · " + dfr(g.d) : "") + (g.dry ? " (blanc)" : "");
+    cls = "ev-choice";
+  } else if(g && g.e){
     txt = (LABEL[g.e]||g.e) + (g.n!=null ? " Créneau " + pad(g.n) : "") + (g.d ? " · " + dfr(g.d) : "") + (g.o && g.e!=="allres" ? " · n° " + g.o : "") + (g.dry ? " (blanc)" : "");
     cls = g.e==="book" ? "ev-book" : g.e==="cancel" ? "ev-cancel" : g.e==="form" ? "ev-form" : "ev-choice";
   } else { txt = rm ? rm[2] : (title || String(m.message||"").slice(0,80)); cls = "ev-alert"; }
