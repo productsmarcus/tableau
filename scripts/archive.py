@@ -132,6 +132,8 @@ def main():
         added += 1
         print("ajouté", rid, len(window), "messages")
 
+    synth_from_moves()   # replays reconstruits depuis les mouvements d'obs1 (séances sans events book)
+
     # index (les plus récents d'abord)
     idx = []
     for name in sorted(os.listdir(OUT), reverse=True):
@@ -278,6 +280,82 @@ def archive_feed(msgs):
             dates.append(d)
     with open(os.path.join(FEED, "index.json"), "w", encoding="utf-8") as f:
         json.dump(dates, f)
+
+
+def main_hour(d):
+    wd = datetime.strptime(d, "%Y-%m-%d").weekday()   # 0=lun … 5=sam 6=dim
+    return "10:00" if wd == 5 else "14:00"
+
+
+def synth_from_moves():
+    """Reconstruit un replay de sortie depuis les mouvements d'obs1 (replays/moves/<date>.json),
+    pour les séances sans replay « course » (plus d'events book publiés par les tireurs).
+    Numéros seulement (pas de profil) : chaque prise -> e=book, chaque libération d'un numéro
+    précédemment pris -> e=cancel. Marqué src=moves ; n'écrase jamais un replay book-based."""
+    if not os.path.isdir(MOVES):
+        return 0
+    book_dates = set()
+    for name in os.listdir(OUT):
+        p = os.path.join(OUT, name)
+        if not name.endswith(".json") or name == "index.json" or not os.path.isfile(p):
+            continue
+        try:
+            r = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            continue
+        if r.get("src") != "moves" and r.get("books", 0) > 0:
+            for d in r.get("days", []):
+                book_dates.add(d)
+    made = 0
+    for name in sorted(os.listdir(MOVES)):
+        if not name.endswith(".json") or name == "_last.json":
+            continue
+        date = name[:-5]
+        if date in book_dates:            # un vrai replay « course » existe déjà
+            continue
+        try:
+            mv = json.load(open(os.path.join(MOVES, name), encoding="utf-8"))
+        except Exception:
+            continue
+        mh = main_hour(date)
+        em = sorted([e for e in mv if e.get("h") == mh], key=lambda e: e["t"])
+        if not any(e["k"] == "pri" for e in em):
+            continue
+        taken, msgs = set(), []
+        for e in em:
+            tms = e["t"]
+            for n in e["n"]:
+                if e["k"] == "pri":
+                    ev = "book"; taken.add(n)
+                elif e["k"] == "lib" and n in taken:
+                    ev = "cancel"; taken.discard(n)
+                else:
+                    continue                 # 1re apparition d'un numéro libre : pas un événement
+                msgs.append({"id": f"{date}-{e['h']}-{ev}-{n}-{tms}",
+                             "time": tms // 1000, "topic": "laressourcerie", "title": "obs1",
+                             "message": f"#lg e={ev} r=obs1 d={date} h={e['h']} n={n} t={tms}"})
+        if not msgs:
+            continue
+        first = em[0]["t"] / 1000.0
+        last = em[-1]["t"] / 1000.0
+        loc = datetime.fromtimestamp(first, PARIS)
+        rid = loc.strftime("%Y-%m-%d_%H%M")
+        path = os.path.join(OUT, rid + ".json")
+        if os.path.exists(path):             # ne jamais écraser un replay book-based
+            try:
+                if json.load(open(path, encoding="utf-8")).get("src") != "moves":
+                    continue
+            except Exception:
+                continue
+        rec = {"id": rid, "start": first - 5, "end": last + 5, "first": first,
+               "label": loc.strftime("%a %d/%m %H:%M"), "days": [date],
+               "events": len(msgs), "books": sum(1 for m in msgs if "e=book" in m["message"]),
+               "src": "moves", "msgs": msgs, "suite": []}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False, separators=(",", ":"))
+        made += 1
+        print("replay (moves)", rid, len(msgs), "événements")
+    return made
 
 
 if __name__ == "__main__":

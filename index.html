@@ -335,7 +335,7 @@ function replay(id){
   $("cdot").className = "dot on"; $("cstat").textContent = "REJOUER (rien n'est envoyé)"; $("rbar").style.display = "flex";
   $("rexit").onclick = () => { location.hash = ""; location.reload(); };
   fetch("replays/" + id + ".json",{cache:"no-store"}).then(r => r.json()).then(R => {
-    $("rtitle").textContent = "Rejouer : " + rlabel(R.first);
+    $("rtitle").textContent = "Rejouer : " + rlabel(R.first) + (R.src === "moves" ? " · reconstitué (vue obs1, numéros seulement, sans profil)" : "");
     const M = R.msgs.filter(m => m.topic === "laressourcerie").sort((a,b) => a.time - b.time).map(m => Object.assign({_v:m.time*1000}, m));
     (R.suite||[]).forEach((m,k) => M.push(Object.assign({_v:(R.end+2+2*k)*1000, _suite:true}, m))); const END = (R.end + ((R.suite||[]).length ? 2+2*R.suite.length : 0))*1000;
     let vt = R.start*1000, sp = 4, i = 0, last = Date.now();
