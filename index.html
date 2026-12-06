@@ -197,7 +197,9 @@ function feedItem(m){
   const d = (g && /^\d{4}-\d{2}-\d{2}$/.test(g.d||"")) ? g.d : parisDay(t);
   return {id:m.id, t:tt, role, txt, cls, d};
 }
-function feedAdd(m){ if(!m || !m.id || feedSeen.has(m.id)) return false; feedSeen.add(m.id); feed.push(feedItem(m)); return true; }
+function feedAdd(m){ if(!m || !m.id || feedSeen.has(m.id)) return false; feedSeen.add(m.id);
+  const g = parseTag(m.message); if(g && g.e==="mine") return false;   /* relectures de contrôle « Mes réservations » : plomberie, pas affichées dans le fil (servent quand même à tenir les places à jour) */
+  feed.push(feedItem(m)); return true; }
 function feedTrim(){ feed.sort((a,b) => b.t - a.t); if(feed.length > FEEDCAP) feed.length = FEEDCAP; }
 function loadFeedFiles(){
   fetch("replays/feed/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).catch(() => []).then(ds => {
