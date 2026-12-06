@@ -10,7 +10,7 @@ import json, os, re, sys, urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-TOPICS = "laressourcerie,laressourcerie-dispo"
+TOPICS = "laressourcerie,laressourcerie-dispo,laressourcerie-hist"
 URL = f"https://ntfy.sh/{TOPICS}/json?poll=1&since=12h"
 OUT = os.path.join(os.path.dirname(__file__), "..", "replays")
 PARIS = ZoneInfo("Europe/Paris")
@@ -132,7 +132,7 @@ def main():
         added += 1
         print("ajouté", rid, len(window), "messages")
 
-    synth_from_moves()   # replays reconstruits depuis les mouvements d'obs1 (séances sans events book)
+    synth_from_moves(hist_owners(msgs))   # replays reconstruits depuis les mouvements d'obs1 (séances sans events book), attribués N/L/T via laressourcerie-hist
 
     # index (les plus récents d'abord)
     idx = []
@@ -287,11 +287,40 @@ def main_hour(d):
     return "10:00" if wd == 5 else "14:00"
 
 
-def synth_from_moves():
+def hist_owners(msgs):
+    """Depuis laressourcerie-hist (lgObxHist publié par obs1) : date de séance -> {numéro: 'N'/'L'/'M'}.
+    Donne le « qui » (Nathalie/Lalia/Thomas) à attacher aux replays reconstruits."""
+    owners, best = {}, {}
+    for m in msgs:
+        if m.get("topic") != "laressourcerie-hist":
+            continue
+        try:
+            payload = json.loads(m["message"])
+        except Exception:
+            continue
+        mt = m.get("time", 0)
+        for e in (payload.get("h") or []):
+            d = e.get("d")
+            if not d or (d in best and best[d] > mt):
+                continue
+            o = {}
+            for n in (e.get("N") or []):
+                o[int(n)] = "N"
+            for n in (e.get("L") or []):
+                o[int(n)] = "L"
+            for n in (e.get("T") or []):
+                o[int(n)] = "M"           # Thomas = p=M (comme le tableau)
+            owners[d], best[d] = o, mt
+    return owners
+
+
+def synth_from_moves(owners=None):
     """Reconstruit un replay de sortie depuis les mouvements d'obs1 (replays/moves/<date>.json),
     pour les séances sans replay « course » (plus d'events book publiés par les tireurs).
-    Numéros seulement (pas de profil) : chaque prise -> e=book, chaque libération d'un numéro
-    précédemment pris -> e=cancel. Marqué src=moves ; n'écrase jamais un replay book-based."""
+    Chaque prise -> e=book, chaque libération d'un numéro précédemment pris -> e=cancel.
+    Attribué N/L/T via owners (laressourcerie-hist) ; le reste = « autre ».
+    Marqué src=moves ; n'écrase jamais un replay book-based."""
+    owners = owners or {}
     if not os.path.isdir(MOVES):
         return 0
     book_dates = set()
@@ -321,6 +350,8 @@ def synth_from_moves():
         em = sorted([e for e in mv if e.get("h") == mh], key=lambda e: e["t"])
         if not any(e["k"] == "pri" for e in em):
             continue
+        own_map = owners.get(date, {})
+        NAME = {"N": "Nathalie", "L": "Lalia", "M": "Thomas"}
         taken, msgs = set(), []
         for e in em:
             tms = e["t"]
@@ -331,9 +362,12 @@ def synth_from_moves():
                     ev = "cancel"; taken.discard(n)
                 else:
                     continue                 # 1re apparition d'un numéro libre : pas un événement
+                own = own_map.get(n)
+                role = NAME.get(own, "autre")
+                ptag = (" p=" + own) if own in ("N", "L", "M") else ""
                 msgs.append({"id": f"{date}-{e['h']}-{ev}-{n}-{tms}",
                              "time": tms // 1000, "topic": "laressourcerie", "title": "obs1",
-                             "message": f"#lg e={ev} r=obs1 d={date} h={e['h']} n={n} t={tms}"})
+                             "message": f"#lg e={ev}{ptag} r={role} d={date} h={e['h']} n={n} t={tms}"})
         if not msgs:
             continue
         first = em[0]["t"] / 1000.0
@@ -341,12 +375,17 @@ def synth_from_moves():
         loc = datetime.fromtimestamp(first, PARIS)
         rid = loc.strftime("%Y-%m-%d_%H%M")
         path = os.path.join(OUT, rid + ".json")
-        if os.path.exists(path):             # ne jamais écraser un replay book-based
+        if os.path.exists(path):
             try:
-                if json.load(open(path, encoding="utf-8")).get("src") != "moves":
-                    continue
+                old = json.load(open(path, encoding="utf-8"))
             except Exception:
-                continue
+                old = None
+            if old is not None and old.get("src") != "moves":
+                continue                     # ne jamais écraser un replay book-based
+            if old is not None and not own_map and any(
+                    ("r=Nathalie" in mm.get("message", "") or "r=Lalia" in mm.get("message", "")
+                     or "r=Thomas" in mm.get("message", "")) for mm in old.get("msgs", [])):
+                continue                     # « qui » indispo ce tour : on garde l'attribution N/L/T déjà en place
         rec = {"id": rid, "start": first - 5, "end": last + 5, "first": first,
                "label": loc.strftime("%a %d/%m %H:%M"), "days": [date],
                "events": len(msgs), "books": sum(1 for m in msgs if "e=book" in m["message"]),
