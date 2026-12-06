@@ -33,6 +33,7 @@ h2{margin:0 0 8px;font-size:15px}
 .scroll{overflow-x:auto}
 @media (max-width:700px){header{padding:6px 10px;gap:4px 6px}header h1{font-size:15px;width:100%}.pill{font-size:11.5px;padding:2px 8px}main{padding:10px 8px 30px;gap:10px}section{padding:10px}.hm{display:none}th,td{padding:5px 6px}header h1{font-size:16px}}
 table{border-collapse:collapse;width:100%;font-size:13px}
+.pageinfo{grid-column:1/-1;padding:8px 13px;font-size:12.5px;line-height:1.4;color:var(--mute);background:var(--card);border:1px solid var(--line);border-left:3px solid #e9a93a;border-radius:8px}.pageinfo a{color:inherit;font-weight:700}.pageinfo b{color:var(--ink)}
 @media (max-width:700px){#profs thead{display:none}
  #profs tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:6px 9px;background:var(--card)}
  #profs tr.absent{opacity:.5}
@@ -78,6 +79,7 @@ tr.r14 td{font-weight:700}
 </header>
 <div id="bar"><div id="last"><span class="mute">En attente du premier message…</span></div><div class="mini" id="mini"></div></div></div>
 <main>
+  <div class="pageinfo">🏁 <b>Course en cours</b> — qui attrape quoi pendant la sortie (nos profils et le gagnant). Pour l'état libre/pris sur tous les horaires, va sur <a href="dispo.html">📅 Créneaux disponibles</a>.</div>
   <section class="span8"><h2>Course en cours – <span id="curdate" class="mute">aucune activité d'ouverture récente</span></h2>
     <div class="nums" id="nums"></div>
     <div class="note">Pour chaque numéro : profils qui l'ont choisi / arrivés au formulaire, puis le gagnant. Calculé sur les messages ntfy de la séance la plus récente.</div>
