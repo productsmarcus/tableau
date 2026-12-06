@@ -327,7 +327,7 @@ fetch("replays/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).t
   const main=a=>a.slice().sort((p,q)=>(q.events-p.events)||(q.books-p.books)||(p.first-q.first))[0];
   const curDay=RPL?(list.find(x=>x.id===RPL)||{}):{};
   $("rpls").innerHTML=days.map((d,i)=>{ const m=main(byDay[d]); const on=curDay.id&&dk(curDay)===d;
-    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="séance du ${d} (sortie ${new Date(m.first*1000).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})})">⏪ séance -${i+1} <span style="font-weight:400">${new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</span></a>`; }).join(" ");
+    return `<a class="pill p-rpl${on?" cur":""}" href="#replay=${m.id}" title="séance du ${d} (sortie ${new Date(m.first*1000).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})})">⏪ S-${i+1} <span style="font-weight:400">${new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</span></a>`; }).join(" ");
   if(curDay.id){ const same=byDay[dk(curDay)].slice().sort((p,q)=>p.first-q.first);
     if(same.length>1) $("rmore").innerHTML="Autres moments du jour : "+same.map(x=>`<a href="#replay=${x.id}" class="${x.id===RPL?"on":""}">${new Date(x.first*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</a>`).join(" "); }
 }).catch(() => {});
