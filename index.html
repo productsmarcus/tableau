@@ -213,7 +213,7 @@ function handle(m){
     if(g.d && g.n!=null && (g.e==="choice"||g.e==="form"||g.e==="book")){
       const R = races[g.d] || (races[g.d] = {}); const x = R[g.n] || (R[g.n] = {choice:new Set(), form:new Set(), won:null});
       if(g.e==="choice") x.choice.add(role); if(g.e==="form") x.form.add(role); if(g.e==="book" && !g.dry){ x.won = role; x.cancelled = false; }
-      if(g.e!=="book"){ races._last = (!races._lastT || tt >= races._lastT) ? g.d : races._last; races._lastT = Math.max(races._lastT||0, tt); }
+      { races._last = (!races._lastT || tt >= races._lastT) ? g.d : races._last; races._lastT = Math.max(races._lastT||0, tt); }   /* book aussi : nécessaire aux replays reconstruits (que des book) */
     }
     if(g.e==="cancel" && g.d && g.n!=null && !g.dry && races[g.d] && races[g.d][g.n] && races[g.d][g.n].won){ races[g.d][g.n].cancelled = true; }
     if((g.e==="book"||g.e==="cancel") && g.d && g.n!=null){
