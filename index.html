@@ -323,7 +323,8 @@ const rlabel = t => new Date(t*1000).toLocaleString("fr-FR",{weekday:"short",day
 fetch("replays/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).then(list => {
   window.__RL=list; const dk=x=>(x.days&&x.days[0])?x.days[0]:new Date(x.first*1000).toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
   const byDay={}; list.forEach(x=>(byDay[dk(x)]=byDay[dk(x)]||[]).push(x));
-  const days=Object.keys(byDay).sort().reverse().slice(0,4);
+  const _tod=new Date().toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
+  const days=Object.keys(byDay).filter(k=>k<=_tod).sort().reverse().slice(0,4);   // séances déjà passées, la plus récente d'abord
   const main=a=>a.slice().sort((p,q)=>(q.events-p.events)||(q.books-p.books)||(p.first-q.first))[0];
   const curDay=RPL?(list.find(x=>x.id===RPL)||{}):{};
   $("rpls").innerHTML=days.map((d,i)=>{ const m=main(byDay[d]); const on=curDay.id&&dk(curDay)===d;
