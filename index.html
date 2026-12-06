@@ -198,7 +198,7 @@ function feedItem(m){
   return {id:m.id, t:tt, role, txt, cls, d};
 }
 function feedAdd(m){ if(!m || !m.id || feedSeen.has(m.id)) return false; feedSeen.add(m.id);
-  const g = parseTag(m.message); if(g && g.e==="mine") return false;   /* relectures de contrôle « Mes réservations » : plomberie, pas affichées dans le fil (servent quand même à tenir les places à jour) */
+  const g = parseTag(m.message); if(g && (g.e==="mine"||g.e==="allres"||g.e==="scan")) return false;   /* relectures de contrôle (mes places / toutes les réservations / relecture demandée) : plomberie, pas affichées dans le fil ; elles tiennent quand même les places et le tableau des réservations à jour */
   feed.push(feedItem(m)); return true; }
 function feedTrim(){ feed.sort((a,b) => b.t - a.t); if(feed.length > FEEDCAP) feed.length = FEEDCAP; }
 function loadFeedFiles(){
