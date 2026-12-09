@@ -64,6 +64,8 @@ const REC=90000;  /* "vient de" : mouvement de moins de 90 s */
 const dfr=k=>{const [y,m,d]=k.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"});};
 const mainH=d=>new Date(d+"T12:00:00").getDay()===6?"10:00":"14:00";
 const HRS=d=>{const b=mainH(d)==="10:00"?10:14; return [0,15,30,45].map(m=>pad(b)+":"+pad(m));};
+/* heure de sortie d'une séance = J-7 à 13:59 (09:59 le samedi) */
+const openMs=d=>{ const [hh,mm]=mainH(d).split(":").map(Number); const dt=new Date(d+"T00:00:00"); dt.setDate(dt.getDate()-7); dt.setHours(hh,mm-1,0,0); return dt.getTime(); };
 let cur=null, prev=null, places={}, acts={}, MV=[], MVF=null, es=null, snapAt=0;
 
 /* instantané compact d'obs1 -> structures de rendu */
@@ -71,10 +73,15 @@ function applySnap(snap){
   const days=[]; const pl={}, ac={};
   Object.keys(snap.d||{}).sort().forEach(d=>{
     const o=snap.d[d]; const mh=mainH(d); const x={}, v={};
+    const sortie = Date.now() >= openMs(d);                    /* la séance est-elle sortie (J-7 passé) ? */
     HRS(d).forEach(h=>{
       const g=(o.g&&o.g[h])||0;
-      if(!(g&1)||(g&4)) x[h]="bientôt";                       /* pas sorti / trop tôt */
-      else { const free=(o.s&&o.s[h])||[]; x[h]=free.length?free.slice():"absent"; }
+      if(g&1){                                                /* obs1 a bien vu ce créneau */
+        if(g&4) x[h]="bientôt";                               /* trop tôt */
+        else { const free=(o.s&&o.s[h])||[]; x[h]=free.length?free.slice():"absent"; }
+      } else {                                                /* absent du relevé : complet si sorti, sinon pas encore sorti */
+        x[h] = sortie ? "absent" : "bientôt";
+      }
       let ev=(o.v&&o.v[h])||0; const seen=[]; for(let n=1;n<=12;n++) if(ev&(1<<(n-1))) seen.push(n); v[h]=seen;
     });
     pl[d]={N:o.N||[],L:o.L||[],M:o.T||[]};
