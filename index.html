@@ -1,345 +1,229 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tableau de bord</title>
-<!-- version 2026-11-01 10:04 -->
-<meta name="robots" content="noindex,nofollow">
+<title>La Gerbe — tableau de bord</title>
 <style>
-:root{--bg:#f4f6f3;--card:#fff;--ink:#1d2a22;--mute:#6b7a70;--line:#dfe5df;--green:#2f7d4a;--green2:#e3f2e8;--orange:#c77700;--orange2:#fff1dc;--red:#b3261e;--red2:#fde4e2;--blue:#2b5fb4;--blue2:#e3ecfb;--gold:#e9a93a}
-@media (prefers-color-scheme:dark){:root{--bg:#121714;--card:#1b221d;--ink:#e6efe8;--mute:#93a399;--line:#2c362f;--green:#5fbf7f;--green2:#1f3527;--orange:#f0a640;--orange2:#3a2c14;--red:#ff8a80;--red2:#3d1f1d;--blue:#8fb2ff;--blue2:#1d2a44}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{background:linear-gradient(135deg,#0f1f2e,#173b2c);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:center;text-align:center;border-bottom:3px solid #e9a93a}
-header h1{margin:0 0 2px;font-size:19px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;letter-spacing:.3px}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:#2b3a4a;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;border:1px solid rgba(255,255,255,.15)}
-.p-conn{background:#24313f}.p-clock{background:#3b4656}.p-open{background:#b45309}.p-msg{background:#1d4ed8}.p-demo{background:#f97316}
-.pill b{color:#fff}
-.dot{width:9px;height:9px;border-radius:50%;background:#bbb;display:inline-block}
-.dot.on{background:#7dff9c;box-shadow:0 0 6px #7dff9c}.dot.off{background:#ff8a80}
-#top{position:sticky;top:0;z-index:6}
-#bar{background:var(--card);border-bottom:1px solid var(--line);padding:6px 12px 8px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
-#last{font-size:13px;white-space:normal;word-break:break-word;margin-bottom:5px}
-.mini{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;max-width:900px}
-.mc{text-align:center;font-weight:700;font-size:13px;line-height:1.1;padding:4px 0 3px;border-radius:6px;background:var(--line);color:var(--mute)}
-.mc small{display:block;font-size:9px;font-weight:600;min-height:10px}
-.mc.act{background:#1e3a8a;color:#fff}.mc.won{background:#14532d;color:#fff}.mc.can{background:var(--red2);color:var(--red)}.mc.can b{text-decoration:line-through}
-main{padding:14px 16px 40px;display:grid;gap:14px;grid-template-columns:repeat(12,1fr);max-width:1500px;margin:0 auto}
-section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
-h2{margin:0 0 8px;font-size:15px}
-.span12{grid-column:span 12}.span8{grid-column:span 8}.span4{grid-column:span 4}.span6{grid-column:span 6}
-@media (max-width:1000px){.span8,.span4,.span6{grid-column:span 12}}
-.scroll{overflow-x:auto}
-@media (max-width:700px){header{padding:6px 10px;gap:4px 6px}header h1{font-size:15px;width:100%}.pill{font-size:11.5px;padding:2px 8px}main{padding:10px 8px 30px;gap:10px}section{padding:10px}.hm{display:none}th,td{padding:5px 6px}header h1{font-size:16px}}
-table{border-collapse:collapse;width:100%;font-size:13px}
-.pageinfo{grid-column:1/-1;padding:8px 13px;font-size:12.5px;line-height:1.4;color:var(--mute);background:var(--card);border:1px solid var(--line);border-left:3px solid #e9a93a;border-radius:8px}.pageinfo a{color:inherit;font-weight:700}.pageinfo b{color:var(--ink)}
-.placesbox{max-height:360px;overflow-y:auto}.placesbox thead th{position:sticky;top:0;background:var(--card);z-index:1}
-#health.ok{border-left-color:var(--green)}#health.bad{border-left-color:var(--red);background:var(--red2)}#health b{color:var(--ink)}
-@media (max-width:700px){#profs thead{display:none}
- #profs tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:6px 9px;background:var(--card)}
- #profs tr.absent{opacity:.5}
- #profs td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;font-size:12px;text-align:right}
- #profs td.hm{display:flex}
- #profs td::before{content:attr(data-l);color:var(--mute);font-weight:600;text-align:left;flex:0 0 auto}
- #profs td:first-child{font-size:15px;justify-content:flex-start;border-bottom:1px solid var(--line);padding:0 0 4px;margin-bottom:4px}
- #profs td:first-child::before{content:""}}
-th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-th{font-size:12px;color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}
-tr.absent td{color:var(--mute);opacity:.6}
-.tag{display:inline-block;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:600}
-.t-maison{background:var(--blue2);color:var(--blue)}.t-bureau{background:var(--orange2);color:var(--orange)}
-.t-reel{background:var(--green2);color:var(--green)}.t-pause{background:var(--orange2);color:var(--orange)}.t-arr{background:var(--red2);color:var(--red)}.t-blanc{background:var(--line);color:var(--mute)}
-.ev-book{color:var(--green);font-weight:700}.ev-cancel{color:var(--red);font-weight:600}.ev-form{color:var(--blue)}.ev-choice{color:var(--ink)}.ev-alert{color:var(--orange);font-weight:600}
-.flash{animation:fl 2.5s ease-out}@keyframes fl{0%{background:#fff3b0}100%{background:transparent}}
-.mute{color:var(--mute)}
-.nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
-.num{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
-.num b{display:block;font-size:20px}.num.won{background:#14532d;border-color:#14532d;color:#fff;box-shadow:0 2px 6px rgba(20,83,45,.35)}.num.won small{color:#d1fae5}.num.won small b{color:#fff!important}.num.act{background:#1e3a8a;border-color:#1e3a8a;color:#fff}.num.act small{color:#dbeafe}.num.can{background:#fde4e2;border-color:#b3261e}.num.can b{text-decoration:line-through;color:#b3261e}
-.num small{display:block;color:var(--mute);font-size:11px}
-.places td.ok{font-weight:700;color:var(--green)}
-#feed{max-height:420px;overflow:auto}
-#feedb td:last-child{white-space:normal;word-break:break-word}
-#feedf{font-size:12px;color:var(--mute,#6b7a70);margin:-4px 0 6px}#feedf a{margin-right:6px;padding:1px 6px;border-radius:4px;background:var(--line);color:inherit;text-decoration:none;cursor:pointer}#feedf a.on{background:var(--green);color:var(--card)}
-.note{font-size:12px;color:var(--mute);margin-top:6px}
-.who{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;color:#fff}
-.w-N{background:#e83e8c}.w-L{background:#7c3aed}.w-A{background:#f97316}.w-M{background:#8b5a2b}
-#allbtn{background:var(--green);color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:13px}#allbtn:disabled{opacity:.6;cursor:default}
-.allhead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:8px}
-tr.r14 td{font-weight:700}
+  :root{
+    --bg:#0e1116; --card:#161b22; --card2:#1c232c; --line:#2a323c;
+    --tx:#e6edf3; --mut:#8b98a5; --dim:#5a6672;
+    --grn:#2ea043; --grnbg:#0f2a16; --red:#e5534b; --redbg:#2a1210;
+    --amb:#d29922; --ambbg:#2a2210; --blu:#4493f8; --blubg:#0f1f33;
+    --N:#4493f8; --L:#db6d28; --T:#a371f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);
+    font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;padding:14px;}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);
+    background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+  .dot.on{background:var(--grn);box-shadow:0 0 0 3px rgba(46,160,67,.18)}
+  .dot.stale{background:var(--amb);box-shadow:0 0 0 3px rgba(210,153,34,.18)}
+  .dot.off{background:var(--red);box-shadow:0 0 0 3px rgba(229,83,75,.18)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .seance{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+  .seance.hot{border-color:var(--grn);box-shadow:0 0 0 1px rgba(46,160,67,.35)}
+  .srow{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px}
+  .sdate{font-size:15px;font-weight:650}
+  .sjour{font-size:12px;color:var(--mut);font-weight:400;margin-left:6px}
+  .badge{font-size:11px;font-weight:650;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .b-ouv{color:#7ee2a8;background:var(--grnbg);border:1px solid #1d5a2e}
+  .b-tot{color:#8b98a5;background:var(--card2);border:1px solid var(--line)}
+  .b-tard{color:#f0a3a0;background:var(--redbg);border:1px solid #5a2420}
+  .b-off{color:#f0c674;background:var(--ambbg);border:1px solid #5a4a1d}
+  .b-abs{color:#5a6672;background:transparent;border:1px solid var(--line)}
+  .meta{font-size:12px;color:var(--mut);margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap}
+  .meta b{color:var(--tx);font-weight:600}
+  .lbl{font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);margin:8px 0 5px}
+  .nums{display:flex;flex-wrap:wrap;gap:5px}
+  .n{min-width:26px;text-align:center;font-variant-numeric:tabular-nums;font-size:12.5px;
+    padding:3px 6px;border-radius:7px;background:var(--card2);color:var(--dim);border:1px solid var(--line)}
+  .n.free{background:var(--grnbg);color:#7ee2a8;border-color:#1d5a2e}
+  .hold{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .hp{display:flex;align-items:center;gap:8px}
+  .who{font-size:12px;font-weight:650;min-width:66px}
+  .who.N{color:var(--N)} .who.L{color:var(--L)} .who.T{color:var(--T)}
+  .n.hN{background:var(--blubg);color:#9ecbff;border-color:#1b3a5c}
+  .n.hL{background:#2a1a0e;color:#f0b080;border-color:#5a3a1d}
+  .n.hT{background:#1f1630;color:#d2b8ff;border-color:#3a2a5c}
+  .empty{font-size:12px;color:var(--dim);font-style:italic}
+  .feed{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .feed h2{font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--mut);margin:0 0 9px;font-weight:600}
+  .ev{display:flex;gap:10px;font-size:12.5px;padding:3px 0;border-bottom:1px solid #1b2129}
+  .ev:last-child{border-bottom:0}
+  .ev time{color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto;width:58px}
+  .ev .txt{color:var(--tx)}
+  .ev.e-sortie .txt{color:#7ee2a8;font-weight:600}
+  .ev.e-rep3fin .txt{color:#9ecbff;font-weight:600}
+  .ev.e-drop .txt{color:#f0a3a0}
+  .ev.e-xfer .txt,.ev.e-armed .txt{color:#f0c674}
+  .foot{margin-top:14px;font-size:11px;color:var(--dim);text-align:center}
+  .waiting{color:var(--mut);padding:30px 10px;text-align:center;font-size:14px}
 </style>
 </head>
 <body>
-<div id="top"><header>
-  <h1><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 21V8" stroke="#ffe08a" stroke-width="2" stroke-linecap="round"/><g fill="#ffe08a"><ellipse cx="12" cy="6" rx="2" ry="3.5"/><ellipse cx="9.3" cy="10" rx="1.8" ry="3.2" transform="rotate(-32 9.3 10)"/><ellipse cx="14.7" cy="10" rx="1.8" ry="3.2" transform="rotate(32 14.7 10)"/><ellipse cx="9.3" cy="14.5" rx="1.8" ry="3.2" transform="rotate(-32 9.3 14.5)"/><ellipse cx="14.7" cy="14.5" rx="1.8" ry="3.2" transform="rotate(32 14.7 14.5)"/></g></svg>Tableau de bord</h1>
-  <span class="pill p-conn"><span id="cdot" class="dot"></span><span id="cstat">connexion à ntfy…</span></span>
-  <span class="pill p-clock">⏱ <span id="clock">–</span></span>
-  <a class="pill" href="dispo.html" style="background:#0e7490;text-decoration:none">📅 Créneaux dispo</a>
-  <a class="pill" href="histo.html" style="background:#7c3aed;text-decoration:none">🕘 Historique</a>
-  <span class="pill p-open">Prochaine ouverture : <b id="nextopen">–</b></span>
-  <span class="pill p-msg">Messages reçus : <b id="nmsg">0</b></span>
+<header>
+  <h1>La Gerbe — tableau de bord</h1>
+  <span class="pill"><span id="dot" class="dot"></span><span id="status">connexion…</span></span>
+  <span class="pill" id="agepill" style="display:none">maj <b id="age">—</b></span>
+  <span class="pill" id="drypill" style="display:none;color:#f0c674">à blanc</span>
+  <a class="pill" href="dispo.html" style="color:#9ecbff;text-decoration:none;cursor:pointer">📅 Créneaux disponibles</a>
 </header>
-<div id="bar"><div id="last"><span class="mute">En attente du premier message…</span></div><div class="mini" id="mini"></div></div></div>
-<main>
-  <div class="pageinfo">🏁 <b>Course en cours</b> — qui attrape quoi pendant la sortie (nos profils et le gagnant). Pour l'état libre/pris sur tous les horaires, va sur <a href="dispo.html">📅 Créneaux disponibles</a>.</div>
-  <div id="health" class="pageinfo" style="display:none"></div>
-  <section class="span8"><h2>Course en cours – <span id="curdate" class="mute">aucune activité d'ouverture récente</span></h2>
-    <div class="nums" id="nums"></div>
-    <div class="note">Pour chaque numéro : profils qui l'ont choisi / arrivés au formulaire, puis le gagnant. Calculé sur les messages ntfy de la séance la plus récente.</div>
-  </section>
-  <section class="span4"><h2>Places N, L et T <span class="mute">(T = Thomas)</span></h2>
-    <div class="scroll placesbox"><table class="places"><thead><tr><th>Séance</th><th>N</th><th>L</th><th>T</th></tr></thead><tbody id="places"></tbody></table></div>
-    <div class="note" id="placesnote"></div>
-  </section>
-  <section class="span12"><h2>Toutes les réservations (tous les horaires)</h2>
-    <div class="allhead"><button id="allbtn">🔄 Mettre à jour les réservations</button><span id="allstat" class="mute"></span></div>
-    <div id="allwho" class="allhead"></div>
-    <div class="scroll placesbox"><table><thead><tr><th>Séance</th><th>Heure</th><th>N°</th><th>Personne</th></tr></thead><tbody id="allres"><tr><td colspan="4" class="mute">Aucun relevé reçu dans les 12 dernières heures : appuie sur le bouton.</td></tr></tbody></table></div>
-    <div class="note">Le bouton demande à nat2 (Nathalie), lal1 (Lalia), ant1 (Anthony) et thomas (Thomas) de relire « Mes réservations » (environ 30 s ; un relevé toutes les 2 min au plus). En gras : l'horaire principal de la séance (14:00, ou 10:00 le samedi).</div>
-  </section>
-  <section class="span12"><h2>Profils (PC maison et PC bureau)</h2>
-    <div class="scroll"><table><thead><tr><th>Profil</th><th>PC</th><th class="hm">Compte</th><th>Cible</th><th>Mode</th><th class="hm">Depuis</th><th>Relance estimée</th><th>Dernière action (ntfy)</th><th>Heure</th><th class="hm">Actions reçues</th></tr></thead><tbody id="profs"></tbody></table></div>
-    <div class="note" id="snapnote"></div>
-  </section>
-  <section class="span6"><h2>Réservations, annulations et rattrapages</h2>
-    <div class="scroll"><table><thead><tr><th>Heure</th><th>Profil</th><th>Séance</th><th>N°</th><th>Événement</th></tr></thead><tbody id="hist"></tbody></table></div>
-    <div class="note">Rattrapage = place prise par un gnat après une annulation. Les essais faits à blanc sont marqués « blanc ».</div>
-  </section>
-  <section class="span6"><h2>Fil des messages <span class="mute" id="feedc" style="font-weight:400"></span></h2><div id="feedf"></div><div id="feed"><table><tbody id="feedb"></tbody></table></div></section>
-</main>
+
+<div id="grid" class="grid"><div class="waiting">En attente du premier instantané d'obs1…</div></div>
+
+<div class="feed">
+  <h2>Événements récents</h2>
+  <div id="feed"><div class="empty">—</div></div>
+</div>
+
+<div class="foot">Lecture seule · flux ntfy « laressourcerie » · aucune donnée saisie ici</div>
+
 <script>
-"use strict";
-/* ===== Données fixes : répartition et dernier contrôle de Claude (à mettre à jour par Claude) ===== */
-const SNAP = { at: "2026-12-03T14:45:00+01:00", label: "état relevé par Claude le jeu. 03/12 à 14:45 (séance 10/12 après répartition : N 01, L 04, T 03 ; 06 de Thomas rendu à 14:23)" };
-const P = [
- // profil, pc, compte, cible, version, mode (1 réel, 0 blanc, "pause", "arrete"), démarré (ISO), relance (min), existe ?
- // Réaligné sur le kit de redémarrage §3 (05/12) : 13 profils réels, tous PC maison. Rôle = rôle réel du kit.
- ["obs1","maison","N","observateur · digest ouvertures · veilleur · fine recorder · contrôle des profils · ne réserve pas","obx3",1,"",0,1],
- ["nat2","maison","N","tireur 1-2-3 · répartition · observateur","v23l13",1,"",0,1],
- ["nat3","maison","N","tireur · meneur 1-2-3","tir27",1,"",0,1],
- ["nat4","maison","N","tireur · meneur 1-2-3","tir27",1,"",0,1],
- ["nat5","maison","N","tireur · remplaçant 1-2-3 (s'arme si < 2 meneurs)","tir27",1,"",0,1],
- ["lal1","maison","L","répartition · observateur","v23l13",1,"",0,1],
- ["lal3","maison","L","tireur · meneur 2-3-4","tir27",1,"",0,1],
- ["lal4","maison","L","tireur · meneur 2-3-4","tir27",1,"",0,1],
- ["lal5","maison","L","tireur · remplaçant 2-3-4 (s'arme si < 2 meneurs)","tir27",1,"",0,1],
- ["tho1","maison","M","tireur · meneur 3-4-5","tir27",1,"",0,1],
- ["tho2","maison","M","tireur · remplaçant 3-4-5 (s'arme si < 1 meneur)","tir27",1,"",0,1],
- ["tho3","maison","M","guet remonte-créneau · vise 01-04 sur la séance du 09/12 jusqu'au 08/12 13:50 (autocancel)","tir27",1,"",0,1],
- ["thomas-maison","maison","M","répartition (Thomas)","thomas-r12",1,"",0,1],
-   ];
-const PLACES0 = { // places au moment du contrôle
- "2026-11-03":{N:[1],L:[4]}, "2026-11-04":{N:[4],L:[]}, "2026-11-05":{N:[3],L:[4]}, "2026-11-07":{N:[2],L:[]}, "2026-11-10":{N:[7],L:[2]},"2026-11-12":{N:[4],L:[6]},"2026-11-14":{N:[2],L:[]},"2026-11-17":{N:[3],L:[5]},"2026-11-18":{N:[2],L:[4]},"2026-11-19":{N:[2],L:[1]},"2026-11-21":{N:[1],L:[]}, "2026-11-24":{N:[1],L:[2]}, "2026-11-25":{N:[1],L:[]}, "2026-11-26":{N:[6],L:[1]}, "2026-11-28":{N:[1],L:[]},"2026-12-01":{N:[3],L:[1]},"2026-12-02":{N:[1],L:[],M:[2]},"2026-12-03":{N:[1],L:[2],M:[3]},"2026-12-05":{N:[1],L:[2],M:[3]},"2026-12-08":{N:[1],L:[2],M:[3]},"2026-12-09":{N:[1],L:[],M:[]},"2026-12-10":{N:[1],L:[4],M:[3]}
-};
-const OPEN = {2:"14:00",3:"14:00",4:"14:00",6:"10:00"}; // jours de séance (mar, mer, jeu, sam)
+(function(){
+  "use strict";
+  var NM={N:'Nathalie',L:'Lalia',T:'Thomas'};
+  var pad=function(n){return (n<10?'0':'')+n;};
+  var snap=null, snapAt=0, es=null, feed=[], retry=0;
 
-/* ===== État ===== */
-const prof = {}; P.forEach(r => prof[r[0]] = {last:"", lastT:0, n:0});
-const places = JSON.parse(JSON.stringify(PLACES0)); const PLT = {};   /* heure du dernier évènement connu par séance et personne */
-const snapT = Date.parse(SNAP.at);
-const seen = new Set(); let nmsg = 0, lastId = null, es = null;
-const races = {}; // date -> {n -> {choice:Set, form:Set, won:role}}
-/* annulations ou réservations faites à la main, que nos profils n'annoncent pas sur ntfy */
-const HIST0 = [{t:new Date("2026-11-28T09:37:58+01:00").getTime(), role:"à la main (Lalia)", d:"2026-11-28", n:2, kind:"annulation", dry:false}];
-const hist = []; let feed = []; const feedSeen = new Set(); let FF = null; const FEEDCAP = 2000;
-let CTRL_ping = {t:0, k:null, pongs:0}, CTRL_prob = null;   /* contrôle des profils : dernier ping + nb de réponses, et dernier bilan PROBLÈME (obs1 ne publie un bilan que s'il manque quelqu'un) */
-const $ = id => document.getElementById(id);
-const pad = n => String(n).padStart(2,"0");
-const hm = t => new Date(t).toLocaleTimeString("fr-FR");
-const dfr = k => { const [y,m,d] = k.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"}); };
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-function parseTag(s){ const m = String(s||"").match(/#lg ([^\n]+)/); if(!m) return null; const o = {};
-  m[1].split(" ").forEach(kv => { const i = kv.indexOf("="); if(i>0) o[kv.slice(0,i)] = kv.slice(i+1); });
-  if(o.n != null) o.n = +o.n; if(o.t) o.t = +o.t; return o; }
-
-const LABEL = {book:"réservé", cancel:"annulé", choice:"numéro choisi", form:"formulaire", free:"formulaire libéré",
-  relay:"demande de relais", allres:"toutes les réservations relues", scan:"relecture complète demandée", relayround:"relais : tour suivant", relaydone:"relais terminé"};
-
-function parisDay(t){ return new Date(t).toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"}); }
-function feedItem(m){
-  const t = (m.time||0)*1000; const title = String(m.title||""); const g = parseTag(m.message);
-  const rm = title.match(/La Gerbe – ([a-z]+\d+)\s*:\s*(.*)$/); const role = (g && g.r) || (rm && rm[1]) || "?";
-  const tt = (g && g.t) || t; let txt, cls = "";
-  if(g && g.e==="mine"){   /* relecture « Mes réservations » : n = nombre de résa (pas un n° de créneau), o = la liste */
-    const nums = (g.o && g.o!=="0") ? String(g.o).split(".").filter(Boolean).map(x => pad(+x.slice(13))).join(", ") : null;
-    txt = "réservations relues : " + (nums || "aucune") + (g.d ? " · " + dfr(g.d) : "") + (g.dry ? " (blanc)" : "");
-    cls = "ev-choice";
-  } else if(g && g.e){
-    txt = (LABEL[g.e]||g.e) + (g.n!=null ? " Créneau " + pad(g.n) : "") + (g.d ? " · " + dfr(g.d) : "") + (g.o && g.e!=="allres" ? " · n° " + g.o : "") + (g.dry ? " (blanc)" : "");
-    cls = g.e==="book" ? "ev-book" : g.e==="cancel" ? "ev-cancel" : g.e==="form" ? "ev-form" : "ev-choice";
-  } else { txt = rm ? rm[2] : (title || String(m.message||"").slice(0,80)); cls = "ev-alert"; }
-  const d = (g && /^\d{4}-\d{2}-\d{2}$/.test(g.d||"")) ? g.d : parisDay(t);
-  return {id:m.id, t:tt, role, txt, cls, d};
-}
-function feedAdd(m){ if(!m || !m.id || feedSeen.has(m.id)) return false; feedSeen.add(m.id);
-  const g = parseTag(m.message); if(g && (g.e==="mine"||g.e==="allres"||g.e==="scan"||g.e==="pong")) return false;   /* relectures de contrôle + réponses « pong » au contrôle : plomberie, hors du fil (le bilan du contrôle, lui, reste affiché) */
-  feed.push(feedItem(m)); return true; }
-function feedTrim(){ feed.sort((a,b) => b.t - a.t); if(feed.length > FEEDCAP) feed.length = FEEDCAP; }
-function loadFeedFiles(){
-  fetch("replays/feed/index.json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).catch(() => []).then(ds => {
-    const today = parisDay(Date.now()); ds = (ds||[]).filter(d => d >= today);
-    return Promise.all(ds.map(d => fetch("replays/feed/"+d+".json",{cache:"no-store"}).then(r => r.ok ? r.json() : []).catch(() => [])));
-  }).then(all => { (all||[]).flat().forEach(feedAdd); feedTrim(); schedule(); });
-}
-
-function handle(m){
-  if(!m || m.event !== "message" || seen.has(m.id)) return; seen.add(m.id); lastId = m.id; nmsg++;
-  { const g0 = parseTag(m.message); if(g0 && g0.e==="allres") allresAdd(g0, (m.time||0)*1000); }
-  { const g0 = parseTag(m.message); if(g0 && g0.e==="mine" && g0.d && !g0.dry && (g0.p==="N"||g0.p==="L"||g0.p==="M") && (g0.t||0) > snapT && (g0.t||0) >= (PLT[g0.d+"|"+g0.p]||0)){ const pl = places[g0.d] || (places[g0.d] = {N:[],L:[]}); pl[g0.p] = (g0.o && g0.o!=="0") ? String(g0.o).split(".").map(Number) : []; PLT[g0.d+"|"+g0.p] = g0.t; } }   /* v23c : relecture du site = places réelles · 03/12 : aussi Thomas (thomas-maison, rep3e toutes les 4 min), pour rattraper une annulation dont le message ntfy se serait perdu */
-  { const gp = parseTag(m.message); const tp = (gp && gp.t) || (m.time||0)*1000;
-    if(gp && gp.e==="ping"){ CTRL_ping = { t:tp, k:gp.k||null, pongs:0 }; }
-    else if(gp && gp.e==="pong"){ if(!CTRL_ping.k || gp.k===CTRL_ping.k) CTRL_ping.pongs++; if(prof[gp.r]){ prof[gp.r].pong = tp; prof[gp.r].pongV = gp.v; } }
-    const b = String(m.message||""); const mc = b.match(/(\d+)\s*\/\s*(\d+)\s*profils?\s*pr[eê]ts/i);   /* bilan PROBLÈME publié par obs1 */
-    if(mc){ const miss = (b.match(/NE R[ÉE]PONDENT PAS\s*:?\s*([^\n]+)/i)||[])[1];
-      CTRL_prob = { t:(m.time||0)*1000, ready:+mc[1], total:+mc[2], missing: miss ? miss.trim().replace(/[.\s]+$/,"").split(/[,\s]+/).filter(Boolean) : [] }; } }
-  const t = (m.time||0)*1000; const title = String(m.title||""); const g = parseTag(m.message);
-  const rm = title.match(/La Gerbe – ([a-z]+\d+)\s*:\s*(.*)$/); const role = (g && g.r) || (rm && rm[1]) || "?";
-  const tt = (g && g.t) || t; let txt, cls = "";
-  if(g && g.e){
-    txt = (LABEL[g.e]||g.e) + (g.n!=null ? " Créneau " + pad(g.n) : "") + (g.d ? " · " + dfr(g.d) : "") + (g.o && g.e!=="allres" ? " · n° " + g.o : "") + (g.dry ? " (blanc)" : "");
-    cls = g.e==="book" ? "ev-book" : g.e==="cancel" ? "ev-cancel" : g.e==="form" ? "ev-form" : "ev-choice";
-    if(g.d && g.n!=null && (g.e==="choice"||g.e==="form"||g.e==="book")){
-      const R = races[g.d] || (races[g.d] = {}); const x = R[g.n] || (R[g.n] = {choice:new Set(), form:new Set(), won:null});
-      if(g.e==="choice") x.choice.add(role); if(g.e==="form") x.form.add(role); if(g.e==="book" && !g.dry){ x.won = role; x.cancelled = false; }
-      { races._last = (!races._lastT || tt >= races._lastT) ? g.d : races._last; races._lastT = Math.max(races._lastT||0, tt); }   /* book aussi : nécessaire aux replays reconstruits (que des book) */
-    }
-    if(g.e==="cancel" && g.d && g.n!=null && !g.dry && races[g.d] && races[g.d][g.n] && races[g.d][g.n].won){ races[g.d][g.n].cancelled = true; }
-    if((g.e==="book"||g.e==="cancel") && g.d && g.n!=null){
-      const kind = g.e==="cancel" ? "annulation" : /^gnat/.test(role) ? "rattrapage" : "réservation";
-      hist.unshift({t:tt, role, d:g.d, n:g.n, kind, dry:!!g.dry});
-      if(!g.dry && tt > snapT && (g.p==="N"||g.p==="L"||g.p==="M")){
-        const pl = places[g.d] || (places[g.d] = {N:[],L:[]}); const a = pl[g.p] || (pl[g.p] = []); PLT[g.d+"|"+g.p] = tt;
-        if(g.e==="book" && !a.includes(g.n)) a.push(g.n);
-        if(g.e==="cancel"){ const i = a.indexOf(g.n); if(i>=0) a.splice(i,1); }
-      }
-    }
-  } else {
-    txt = rm ? rm[2] : (title || String(m.message||"").slice(0,80)); cls = "ev-alert";
+  function jour(k){
+    var d=new Date(k+'T12:00:00');
+    var j=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][d.getDay()];
+    var h=d.getDay()===6?'10:00':'14:00';
+    return j+' · '+h;
   }
-  if(prof[role]){ const p = prof[role]; if(tt >= p.lastT){ p.last = txt; p.lastT = tt; p.cls = cls; } p.n++; p.flash = Date.now(); }
-  if(feedAdd(m)) feedTrim();
-  schedule();
-}
+  function hhmmss(t){var d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());}
 
-let pending = false; function schedule(){ if(!pending){ pending = true; requestAnimationFrame(() => { pending = false; render(); }); } }
+  function etat(s){
+    if(!s||!s.present) return {cls:'b-abs',txt:'absent'};
+    if(s.bookable)     return {cls:'b-ouv',txt:'OUVERT'};
+    if(s.tooLate)      return {cls:'b-tard',txt:'trop tard'};
+    if(s.bookOffline)  return {cls:'b-off',txt:'fermé en ligne'};
+    if(s.tooEarly)     return {cls:'b-tot',txt:'pas encore'};
+    return {cls:'b-tot',txt:'non réservable'};
+  }
 
-const MODE = {1:["t-reel","réel"],0:["t-blanc","à blanc"],pause:["t-pause","en pause"],arrete:["t-arr","arrêté"]};
-function nextReload(p){ if(!p[6]||!(p[7]>0)||p[5]==="pause"||p[5]==="arrete") return null; const st = Date.parse(p[6]), per = p[7]*60000; let n = st + per; while(n < Date.now()) n += per; return n; }
+  function nums12(free){
+    var h='';
+    for(var i=1;i<=12;i++){ var f=(free||[]).indexOf(i)>=0; h+='<span class="n'+(f?' free':'')+'">'+pad(i)+'</span>'; }
+    return h;
+  }
+  function holdRow(p,arr){
+    arr=arr||[];
+    var inner=arr.length
+      ? arr.slice().sort(function(a,b){return a-b;}).map(function(n){return '<span class="n h'+p+'">'+pad(n)+'</span>';}).join('')
+      : '<span class="empty">rien</span>';
+    return '<div class="hp"><span class="who '+p+'">'+NM[p]+'</span><span class="nums">'+inner+'</span></div>';
+  }
 
-function renderHealth(){ const el = $("health"); if(!el) return;
-  if(!CTRL_ping.t){ el.style.display = "none"; return; }
-  const fresh = CTRL_prob && CTRL_prob.t >= CTRL_ping.t - 2000;   /* un bilan lié au dernier contrôle */
-  const bad = fresh && (CTRL_prob.missing.length > 0 || CTRL_prob.ready < CTRL_prob.total);   /* rouge seulement s'il manque vraiment quelqu'un */
-  const age = Math.round((Date.now() - CTRL_ping.t)/60000);
-  const when = new Date(CTRL_ping.t).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (age>0 ? " (il y a "+age+" min)" : " (à l'instant)");
-  el.style.display = ""; el.className = "pageinfo " + (bad ? "bad" : "ok");
-  el.innerHTML = bad
-    ? "⚠ <b>Santé des profils</b> — contrôle " + when + " : <b>" + CTRL_prob.ready + "/" + CTRL_prob.total + " prêts</b> · ne répondent pas : <b>" + CTRL_prob.missing.join(", ") + "</b>"
-    : "✓ <b>Santé des profils</b> — contrôle " + when + " : <b>" + (fresh ? CTRL_prob.ready + "/" + CTRL_prob.total + " prêts" : CTRL_ping.pongs + " profils présents") + "</b>";
-}
-function render(){
-  $("nmsg").textContent = nmsg; renderHealth();
-  // profils
-  $("profs").innerHTML = P.map(p => { const s = prof[p[0]], nr = nextReload(p); const fl = s.flash && Date.now()-s.flash < 2500 ? " flash" : "";
-    return `<tr class="${p[8]?"":"absent"}${fl}"><td data-l="Profil"><b>${p[0]}</b></td><td data-l="PC"><span class="tag t-${p[1]}">PC ${p[1]}</span></td><td class="hm" data-l="Compte">${p[2]}</td><td data-l="Cible">${esc(p[3])}</td>`+
-      `<td data-l="Mode">${p[8] ? `<span class="tag ${MODE[p[5]][0]}">${MODE[p[5]][1]}</span> <span class="mute">${p[4]}</span>` : `<span class="mute">pas encore créé</span>`}</td>`+
-      `<td class="hm" data-l="Depuis">${p[6] ? hm(Date.parse(p[6])).slice(0,5) : "–"}</td><td data-l="Relance estimée">${nr ? hm(nr).slice(0,5) + ` <span class="mute">(dans ${Math.round((nr-Date.now())/60000)} min)</span>` : "–"}</td>`+
-      `<td class="${s.cls||""}" data-l="Dernière action">${esc(s.last||"")}</td><td data-l="Heure">${s.lastT ? hm(s.lastT) : ""}</td><td class="hm" data-l="Actions reçues">${s.n||""}</td></tr>`; }).join("");
-  $("snapnote").textContent = "Mode, démarrage et relance : " + SNAP.label + " (relance estimée d'après le cycle de chaque profil). Dernière action : en direct depuis ntfy (messages des 12 dernières heures).";
-  // places
-  const mainH = d => new Date(d+"T12:00:00").getDay()===6 ? "10:00" : "14:00";   /* Thomas : places de l'horaire principal, d'après ses relectures */
-  const mList = (() => { try { return (ALLR && ALLR.M) ? ALLR.M.list : []; } catch(e) { return []; } })();   /* ALLR peut ne pas exister encore au 1er affichage */
-  const marcOf = k => mList.filter(x => x.d===k && x.h===mainH(k)).map(x => x.n);
-  const today0 = new Date().toLocaleDateString("fr-CA",{timeZone:"Europe/Paris"});
-  /* relecture complète (allres) de N, L et T : fait foi si elle est plus récente que le dernier évènement connu pour cette séance */
-  const fromAll = (k,p) => { if(k < today0) return null; try{ const A = ALLR[p]; if(A && !A.dry && A.t > snapT && A.t >= (PLT[k+"|"+p]||0)) return A.list.filter(x => x.d===k && x.h===mainH(k)).map(x => x.n); }catch(e){} return null; };
-  const allList = (() => { try { return ["N","L","M"].flatMap(p => (ALLR && ALLR[p]) ? ALLR[p].list : []); } catch(e) { return []; } })();
-  const keys = [...new Set(Object.keys(places).concat(allList.filter(x => x.h===mainH(x.d)).map(x => x.d)))].sort().reverse();   /* tout l'historique, date décroissante */
-  $("places").innerHTML = keys.map(k => { const x0 = places[k] || {N:[],L:[]}; const x = {N: fromAll(k,"N") || x0.N, L: fromAll(k,"L") || x0.L}; const m = fromAll(k,"M") || x0.M || []; const f = a => a.length ? a.slice().sort((a,b)=>a-b).map(pad).join(", ") : "–";
-    return `<tr><td>${dfr(k)}</td><td class="${x.N.length?"ok":""}">${f(x.N)}</td><td class="${x.L.length?"ok":""}">${f(x.L)}</td><td class="${m.length?"ok":""}">${f(m)}</td></tr>`; }).join("");
-  $("placesnote").textContent = "Point de départ : " + SNAP.label + ", puis mis à jour en direct (réservations et annulations réelles reçues sur ntfy).";
-  // course
-  const d = races._last; const R = d ? races[d] : null;
-  $("curdate").textContent = d ? "séance du " + dfr(d) : "aucune activité d'ouverture récente";
-  $("nums").innerHTML = Array.from({length:12}, (_,i) => i+1).map(n => { const x = R && R[n];
-    return `<div class="num${x&&x.won&&!x.cancelled?" won":x&&x.won&&x.cancelled?" can":x&&(x.choice.size||x.form.size)?" act":""}"><small>Créneau</small><b>${pad(n)}</b>${x ? `<small>${x.choice.size} choisi · ${x.form.size} form.</small>${x.won?(x.cancelled?`<small><s>${x.won}</s> <span style="color:var(--red)">annulé</span></small>`:`<small><b style="font-size:12px;color:var(--green)">✔ ${x.won}</b></small>`):""}` : `<small>–</small>`}</div>`; }).join("");
-  // bandeau fixe : dernier message + 12 numéros
-  const f0 = feed[0]; if(f0) $("last").innerHTML = `<span class="mute">${hm(f0.t)}</span> <b>${f0.role}</b> · <span class="${f0.cls}">${esc(f0.txt)}</span>`;
-  $("mini").innerHTML = Array.from({length:12}, (_,i) => i+1).map(n => { const x = R && R[n]; const c = !x ? "" : x.won ? (x.cancelled ? " can" : " won") : (x.choice.size||x.form.size) ? " act" : "";
-    const sub = !x ? "" : x.won ? (x.cancelled ? "annulé" : x.won) : (x.form.size ? x.form.size+" form" : x.choice.size ? x.choice.size+" ch." : "");
-    return `<div class="mc${c}"><b>${pad(n)}</b><small>${sub}</small></div>`; }).join("");
-  // historique
-  $("hist").innerHTML = [...hist, ...HIST0].sort((x,y)=>y.t-x.t).slice(0,60).map(h => `<tr><td>${hm(h.t)}</td><td>${h.role}</td><td>${dfr(h.d)}</td><td>${pad(h.n)}</td><td class="${h.kind==="annulation"?"ev-cancel":"ev-book"}">${h.kind}${h.dry?" (blanc)":""}</td></tr>`).join("") || `<tr><td class="mute" colspan="5">Rien depuis 12 h.</td></tr>`;
-  // fil
-  const fds = [...new Set(feed.map(f => f.d))].sort(); if(FF && !fds.includes(FF)) FF = null;
-  const FL = FF ? feed.filter(f => f.d === FF) : feed;
-  $("feedc").textContent = "· " + FL.length;
-  $("feedf").innerHTML = fds.length > 1 ? "Séance : " + `<a class="${FF?"":"on"}" onclick="FF=null;render()">toutes</a>` + fds.map(d => `<a class="${FF===d?"on":""}" onclick="FF='${d}';render()">${dfr(d)}</a>`).join("") : "";
-  const tday = new Date().toDateString(); const tf = t => { const x = new Date(t); return x.toDateString()===tday ? hm(t) : x.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"}) + " " + x.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); };
-  $("feedb").innerHTML = FL.map(f => `<tr><td class="mute" style="white-space:nowrap">${tf(f.t)}</td><td><b>${f.role}</b></td><td class="${f.cls}">${esc(f.txt)}</td></tr>`).join("") || `<tr><td class="mute">En attente de messages…</td></tr>`;
-}
+  function mainH(k){ return new Date(k+'T12:00:00').getDay()===6?'10:00':'14:00'; }
+  /* format compact -> objet 7-donnees du creneau principal (14:00/10:00) */
+  function slotMain(k,o){ var h=mainH(k); var g=(o.g&&o.g[h])||0;
+    return { present:!!(g&1), bookable:!!(g&2), tooEarly:!!(g&4), tooLate:!!(g&8), bookOffline:!!(g&16),
+      cap:(o.c&&o.c[h]!=null)?o.c[h]:null, free:(o.s&&o.s[h])||[] }; }
 
-function nextOpening(){ const now = new Date(); for(let i=0;i<15;i++){ const d = new Date(now.getFullYear(),now.getMonth(),now.getDate()+i);
-  if(!OPEN[d.getDay()]) continue; const [h,m] = OPEN[d.getDay()].split(":").map(Number);
-  const op = new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,m-1); // sortie des places de la semaine suivante, vers hh:59
-  if(op > now) return op; } return null; }
+  function render(){
+    var grid=document.getElementById('grid');
+    if(!snap||!snap.d||!Object.keys(snap.d).length){
+      grid.innerHTML='<div class="waiting">En attente du premier instantané d\'obs1…</div>'; return;
+    }
+    var keys=Object.keys(snap.d).sort();
+    var now=Date.now();
+    grid.innerHTML=keys.map(function(k){
+      var o=snap.d[k]; var s=slotMain(k,o), t={N:o.N||[],L:o.L||[],T:o.T||[]};
+      var e=etat(s);
+      var held=(t.N||[]).length+(t.L||[]).length+(t.T||[]).length;
+      var hot=(s&&s.bookable)||held>0;
+      return '<div class="seance'+(hot?' hot':'')+'">'+
+        '<div class="srow"><div><span class="sdate">'+k+'</span><span class="sjour">'+jour(k)+'</span></div>'+
+        '<span class="badge '+e.cls+'">'+e.txt+'</span></div>'+
+        '<div class="meta"><span>capacité restante <b>'+(s&&s.cap!=null?s.cap:'—')+'</b></span>'+
+        '<span>libres <b>'+((s&&s.free&&s.free.length)||0)+'</b></span></div>'+
+        '<div class="lbl">créneaux (verts = libres)</div><div class="nums">'+nums12(s&&s.free)+'</div>'+
+        '<div class="lbl">détenu par l\'équipe</div><div class="hold">'+
+          holdRow('N',t.N)+holdRow('L',t.L)+holdRow('T',t.T)+'</div>'+
+      '</div>';
+    }).join('');
+  }
 
-function connect(){
-  try{ if(es) es.close(); }catch(e){}
-  const since = lastId || "12h";
-  es = new EventSource("https://ntfy.sh/laressourcerie/sse?since=" + encodeURIComponent(since));
-  es.onopen = () => { $("cdot").className = "dot on"; $("cstat").textContent = "connecté à ntfy (en direct)"; };
-  es.onmessage = e => { try{ handle(JSON.parse(e.data)); }catch(x){} };
-  es.onerror = () => { $("cdot").className = "dot off"; $("cstat").textContent = "connexion perdue, reconnexion…"; try{ es.close(); }catch(e){} setTimeout(connect, 5000); };
-}
-document.addEventListener("visibilitychange", () => { if(!document.hidden && (!es || es.readyState === 2)) connect(); });
-setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("fr-FR");
-  const o = nextOpening(); $("nextopen").textContent = o ? o.toLocaleString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "–";
-  schedule(); }, 1000);
-const DEMO = location.hash === "#demo";
-window.addEventListener("hashchange", () => location.reload());
-function demo(){
-  $("cdot").className = "dot on"; $("cstat").textContent = "MODE DÉMO (rien n'est envoyé)";
-  const d = "2026-11-10", T0 = Date.now(); let k = 0;
-  const E = (s, e, p, r, n, o) => setTimeout(() => { const t = Date.now();
-    handle({id:"demo"+(k++), event:"message", time:Math.floor(t/1000), title:"La Gerbe – "+r+" : "+e,
-      message:"#lg e="+e+" p="+p+" r="+r+" d="+d+(n!=null?" n="+n:"")+(o?" o="+o:"")+" t="+t}); }, s*1000);
-  const runners = [["nat1","N",1],["nat5","N",1],["lal1","L",1],["nat2","N",2],["nat6","N",2],["lal2","L",2],
-    ["nat3","N",3],["lal3","L",3],["gnat1","N",3],["gnat2","N",4],["gnat3","N",4],["gnat4","N",4],["nat4","N",5],["lal4","L",6]];
-  runners.forEach(([r,p,n],i) => E(1 + i*0.15, "choice", p, r, n));
-  runners.forEach(([r,p,n],i) => E(7 + (i%5)*0.8 + i*0.1, "form", p, r, n));
-  E(13.0, "book", "N", "nat5", 1, "31001");  E(13.6, "free", "N", "nat1", 1); E(13.9, "free", "L", "lal1", 1);
-  E(14.5, "book", "L", "lal2", 2, "31002");  E(15.0, "free", "N", "nat2", 2); E(15.3, "free", "N", "nat6", 2);
-  E(16.5, "book", "N", "nat3", 3, "31003");  E(17.0, "free", "L", "lal3", 3); E(17.2, "free", "N", "gnat1", 3);
-  E(18.5, "book", "N", "gnat3", 4, "31004"); E(19.0, "free", "N", "gnat2", 4); E(19.2, "free", "N", "gnat4", 4);
-  E(20.5, "book", "N", "nat4", 5, "31005");  E(21.5, "book", "L", "lal4", 6, "31006");
-  E(30, "cancel", "N", "nat3", 3); E(32, "cancel", "N", "gnat3", 4); E(34, "cancel", "N", "nat4", 5); E(36, "cancel", "L", "lal4", 6);
-  setTimeout(() => { $("cstat").textContent = "DÉMO TERMINÉE — recharge la page pour la rejouer"; }, 38000);
-}
-/* bouton Démo retiré (la démo reste accessible par #demo) */
-render(); if(DEMO) demo(); else { loadFeedFiles(); connect(); }
+  function evText(g){
+    var n=g.n?pad(+g.n):'', d=g.d||'';
+    switch(g.e){
+      case 'sortie': return 'Séance '+d+' ouverte (détectée par obs1)';
+      case 'open':   return (NM[g.p]||g.p||'')+' voit l\'ouverture '+d;
+      case 'mine':   return (NM[g.p]||g.p||'')+' tient '+n+' ('+d+')';
+      case 'book':   return (NM[g.p]||g.p||'')+' a pris '+n+' ('+d+')';
+      case 'cancel': return (NM[g.p]||g.p||'')+' a annulé '+n+' ('+d+')';
+      case 'armed':  return (NM[g.r]||g.r||'')+' armé pour '+n+' ('+d+')';
+      case 'xfer':   return 'transfert '+n+' → '+(NM[g.to]||g.to||'')+' ('+d+')';
+      case 'drop':   return (NM[g.tg]||g.tg||'')+' libère/annule '+n+' ('+d+')';
+      case 'report': return 'relevé des positions ('+d+')';
+      case 'rep3fin':return 'répartition '+d+' terminée';
+      default: return g.e+' '+d+(n?' '+n:'');
+    }
+  }
+  function renderFeed(){
+    var el=document.getElementById('feed');
+    if(!feed.length){ el.innerHTML='<div class="empty">—</div>'; return; }
+    el.innerHTML=feed.slice(0,14).map(function(x){
+      return '<div class="ev e-'+x.e+'"><time>'+hhmmss(x.t)+'</time><span class="txt">'+x.txt+'</span></div>';
+    }).join('');
+  }
 
-/* ===== Toutes les réservations (v23c) ===== */
-const WHO = {N:"Nathalie", L:"Lalia", A:"Anthony", M:"Thomas"};
-const ALLR = {};
-function allresAdd(g, t){ const p = g.p; if(!WHO[p]) return; const tt = g.t || t; if(ALLR[p] && ALLR[p].t > tt) return;
-  const list = (g.o && g.o !== "0") ? String(g.o).split(".").map(x => ({d:x.slice(0,4)+"-"+x.slice(4,6)+"-"+x.slice(6,8), h:x.slice(8,10)+":"+x.slice(10,12), n:+x.slice(13)})) : [];
-  ALLR[p] = {t:tt, list, dry:!!g.dry, r:g.r}; allresRender(); schedule(); }
-function allresRender(){
-  const rows = [];
-  for(const p in ALLR) for(const x of ALLR[p].list) rows.push(Object.assign({p}, x));   /* tout l'historique disponible */
-  rows.sort((a,b) => b.d.localeCompare(a.d) || (a.h+pad(a.n)).localeCompare(b.h+pad(b.n)) || a.p.localeCompare(b.p));   /* date décroissante */
-  const main = d => { const wd = new Date(d+"T12:00:00").getDay(); return wd===6 ? "10:00" : "14:00"; };
-  $("allres").innerHTML = rows.length ? rows.map(r => '<tr class="'+(r.h===main(r.d)?"r14":"")+'"><td>'+dfr(r.d)+'</td><td>'+r.h+'</td><td>'+pad(r.n)+'</td><td><span class="who w-'+r.p+'">'+WHO[r.p]+'</span></td></tr>').join("") : '<tr><td colspan="4" class="mute">Aucune réservation à venir dans les relevés reçus.</td></tr>';
-  $("allwho").innerHTML = Object.keys(WHO).map(p => '<span><span class="who w-'+p+'">'+WHO[p]+'</span> '+(ALLR[p] ? '<span class="mute">relevé '+new Date(ALLR[p].t).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"})+(ALLR[p].dry?" (test)":"")+' · '+ALLR[p].list.filter(x=>x.d>=today).length+' résa</span>' : '<span class="mute">pas de relevé</span>')+'</span>').join("");
-}
-$("allbtn").addEventListener("click", () => { const b = $("allbtn"); b.disabled = true; $("allstat").textContent = "demande envoyée…";
-  fetch("https://ntfy.sh/laressourcerie", {method:"POST", headers:{"Title":"La Gerbe - tableau : relecture complete demandee"}, body:"Relecture complète demandée depuis le tableau\n\n#lg e=scan p=- r=tableau t="+Date.now()})
-    .then(r => { $("allstat").textContent = r.ok ? "demande envoyée à "+new Date().toLocaleTimeString("fr-FR")+" : les relevés arrivent dans environ 30 s" : "envoi refusé par ntfy ("+r.status+")"; })
-    .catch(() => { $("allstat").textContent = "envoi impossible (réseau)"; })
-    .finally(() => setTimeout(() => { b.disabled = false; }, 30000)); });
-allresRender();
+  function onMsg(raw){
+    var m; try{ m=JSON.parse(raw); }catch(e){ return; }
+    if(m.event!=='message') return;
+    var msg=String(m.message||'');
+    // snapshot ?
+    var ms=msg.match(/#lgsnap ([\s\S]+)/);
+    if(ms){ try{ snap=JSON.parse(ms[1]); snapAt=Date.now(); render(); tick(); }catch(e){} return; }
+    // evenement #lg ?
+    var mt=msg.match(/#lg ([^\n]+)/);
+    if(!mt) return;
+    var g={}; mt[1].split(' ').forEach(function(kv){ var i=kv.indexOf('='); if(i>0) g[kv.slice(0,i)]=kv.slice(i+1); });
+    if(!g.e) return;
+    if(g.e==='snapshot') return;
+    if(g.dry==='1'){ document.getElementById('drypill').style.display='inline-flex'; }
+    feed.unshift({e:g.e,t:g.t?+g.t:Date.now(),txt:evText(g)});
+    if(feed.length>40) feed.length=40;
+    renderFeed();
+  }
+
+  function setStatus(cls,txt){
+    var d=document.getElementById('dot'); d.className='dot '+cls;
+    document.getElementById('status').textContent=txt;
+  }
+  function tick(){
+    if(!snapAt){ return; }
+    var age=Math.round((Date.now()-snapAt)/1000);
+    var ap=document.getElementById('agepill'); ap.style.display='inline-flex';
+    document.getElementById('age').textContent= age<60? 'il y a '+age+' s' : 'il y a '+Math.round(age/60)+' min';
+    if(es&&es.readyState===1){
+      if(age>420) setStatus('stale','silencieux');      // >7 min sans snapshot
+      else setStatus('on','en ligne');
+    }
+  }
+
+  function connect(){
+    try{ if(es) es.close(); }catch(e){}
+    setStatus('', retry?'reconnexion…':'connexion…');
+    es=new EventSource('https://ntfy.sh/laressourcerie/sse?since=10m');
+    es.onopen=function(){ retry=0; setStatus('on', snapAt?'en ligne':'en ligne (attente snapshot)'); };
+    es.onmessage=function(ev){ onMsg(ev.data); };
+    es.onerror=function(){
+      setStatus('off','hors ligne — reconnexion…');
+      try{ es.close(); }catch(e){}
+      retry++; setTimeout(connect, Math.min(1000*retry,10000));
+    };
+  }
+
+  setInterval(tick,1000);
+  connect();
+})();
 </script>
 </body>
 </html>
