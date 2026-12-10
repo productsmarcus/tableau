@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1';
+const VER='core1b';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -194,6 +194,8 @@ if(!IS_OBS){
   const tAll = k=>NUMS.every(n=>tHas(k,n));
   /* quota anti-429 : aveugle permis seulement si quota dispo ; 1er 429 coupe l'aveugle (e=noblind) */
   let NOA={}; try{ NOA=JSON.parse(LS.getItem('lgNoAnt')||'{}'); }catch(e){}
+  /* garde-fou : memoire des ouvertures deja vues -> empeche de re-armer le tir aveugle (fenetre 180s) a chaque rechargement du profil. Purge les dates passees. */
+  let OPND={}; try{ OPND=JSON.parse(LS.getItem('lgOpened')||'{}'); const _td=ymd(new Date()); let _ch=0; for(const _d in OPND){ if(_d<_td){ delete OPND[_d]; _ch=1; } } if(_ch) LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){}
   const BO=b=>b?Math.min(b*2,10000):1000;
   const bbStop=(k,why)=>{ if(NOA[k]) return false; NOA[k]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('tir aveugle ARRETE '+k+' ('+why+') -> numeros vus libres seulement'); return true; };
   const noBlind=k=>{ if(bbStop(k,'429')) ntfy('tir aveugle arrete','Seance '+k+' : 429 -> aveugle coupe (numeros vus libres).','e=noblind d='+k,3); };
@@ -230,7 +232,7 @@ if(!IS_OBS){
     if(c.st===200){ L('ANNULE '+pad(n)+' du '+k); W.mine[k]=(W.mine[k]||[]).filter(x=>x.n!==+n); if(W.tp[k]&&W.tp[k][P_]) W.tp[k][P_].delete(+n); ntfy('annule',PNAME+' a annule le Creneau '+pad(n)+' du '+k+'.','e=cancel d='+k+' n='+n,3); return true; }
     L('annulation '+pad(n)+' echec ('+c.st+')'); ntfy('a annuler a la main',PNAME+' : le Creneau '+pad(n)+' du '+k+' n\'a pas pu etre annule ('+c.st+').','e=warn d='+k+' n='+n,4); return false; }
   /* la ligne 14:00 s'ouvre (vue ou signalee) -> fenetre de tir */
-  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); S.until=Math.max(S.until||0,S.openAt+600000); L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k,3); }
+  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=Math.max(S.until||0,S.openAt+600000); L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k,3); }
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
   async function fire(k,S){ S.until=Math.max(S.until||0,Date.now()+600000); W._firing=k; L('TIR '+k+' : '+NS());
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
@@ -303,7 +305,7 @@ if(!IS_OBS){
   W.startTireur=function(){ if(!TPL){ L('arret : aucun modele (lgTpl)'); return; }
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
-    const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
+    const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
     const SENT=/^nat1$/.test(ROLE)||LS.getItem('lgSentinel')==='1';   /* nat1 = sentinelle temps reel (lecture continue) ; configurable via lgSentinel=1 */
     (async()=>{ while(!W.stopped){ try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
