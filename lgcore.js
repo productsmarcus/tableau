@@ -259,8 +259,9 @@ if(!IS_OBS){
   /* messages ntfy entrants */
   W.onMsg=function(g){ try{
     if(!g.d||!/^\d{4}-\d\d-\d\d$/.test(g.d)) return;
-    if((g.dry==='1')!==DRY()) return;   /* seulement les messages de notre mode (reel/blanc) */
+    /* GO de sortie : traverse le mur reel/blanc (obs1 a blanc doit pouvoir declencher les tireurs reels). Lecture seule : ne fait qu'armer la detection, le tir ne part que si le creneau est vraiment ouvert. */
     if((g.e==='open'||g.e==='sortie')&&g.r!==ROLE){ if(!W.openSig[g.d]) L('signal sortie '+g.d+' recu de '+(g.r||'?')); W.openSig[g.d]=Date.now(); return; }
+    if((g.dry==='1')!==DRY()) return;   /* le reste : seulement les messages de notre mode (reel/blanc) */
     if(g.e==='book'&&g.n&&/^[NLT]$/.test(g.p||'')){ tAdd(g.d,g.p,+g.n); return; }
     if(g.e==='mine'&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ tSet(g.d,g.p,(g.o&&g.o!=='0')?String(g.o).split('.').map(Number):[]); return; }
     if(g.e==='cancel'&&g.n&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ if(W.tp[g.d]&&W.tp[g.d][g.p]) W.tp[g.d][g.p].delete(+g.n); return; }
@@ -291,7 +292,7 @@ if(!IS_OBS){
     const a=await slots(ds[0],ds[ds.length-1]); if(a.st===200) learnIds(a);
     const rel=k=>((a.j&&a.j.timeSlots)||[]).some(x=>String(x.localStartDate).startsWith(k+'T'+mainH(k))&&!(x.bookingPolicyViolations&&x.bookingPolicyViolations.tooEarlyToBook));
     const openDay=k=>ymd(new Date(seanceTs(k)-7*86400000));
-    const act=ds.filter(k=>!W.done[k] && !within24h(k) && !(openDay(k)<today && rel(k))).slice(0,2);
+    const act=ds.filter(k=>!W.done[k] && !within24h(k) && openDay(k)>=today).slice(0,2);   /* on surveille les dates dont l'ouverture J-7 est AUJOURD'HUI ou a venir (robuste : ne depend pas de l'etat du creneau) */
     return {act,a}; }
   /* boucle principale : surveille les dates actives, tire CELLE QUI SORT (une a la fois), garde l'autre.
      Pour une date NOTEE -> anticipation autour de son heure (13:59/09:59). Pour une date ABSENTE -> detection
@@ -300,6 +301,7 @@ if(!IS_OBS){
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
+    const SENT=/^nat1$/.test(ROLE)||LS.getItem('lgSentinel')==='1';   /* nat1 = sentinelle temps reel (lecture continue) ; configurable via lgSentinel=1 */
     (async()=>{ while(!W.stopped){ try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
       const {act,a}=await watchSet();
@@ -319,7 +321,8 @@ if(!IS_OBS){
         if(nw>=S.win0+ANTMAX) slp=Math.min(slp,8000);     /* heure theorique passee sans sortie -> veille 8s (re-sortie tardive possible) */
         else if(w0-nw<120000) slp=Math.min(slp,2000);     /* <2 min avant la fenetre notee -> 2s */
         else slp=Math.min(slp,20000); }                   /* sinon 20s */
-      bar('surveille '+act.map(k=>k.slice(8)).join(' + ')+' (7 donnees)');
+      if(SENT) slp=80;   /* SENTINELLE : lecture en continu (le temps reel est cale par la requete ~0,5s, pas par ce plancher) */
+      bar((SENT?'SENTINELLE ':'surveille ')+act.map(k=>k.slice(8)).join(' + ')+' (7 donnees)');
       for(let w=0;w<slp&&!W.stopped;w+=1000){ await sleep(Math.min(1000,slp-w)); if(act.some(k=>W.openSig[k]>Date.now()-300000)) break; }   /* un signal de sortie coupe la veille -> reaction <1s */
     }catch(e){ L('err boucle : '+e.message); await sleep(3000); } } })();
   };
@@ -430,7 +433,7 @@ if(IS_OBS){
     return 'complete'; };
   const watchedDates=ds=>{ const today=ymd(new Date()); const openDay=k=>ymd(new Date(seanceTs(k)-EARLY*60000));
     const rel=k=>{ const s=S[k]&&S[k].s7; return !!(s&&s.present&&!s.tooEarly); };
-    return ds.filter(k=>!within24h(k) && !(openDay(k)<today && rel(k))).slice(0,2); };
+    return ds.filter(k=>!within24h(k) && openDay(k)>=today).slice(0,2); };
   let STAT={}; try{ STAT=JSON.parse(LS.getItem('lgStat')||'{}'); }catch(e){}
   function checkStatus(ds){ try{ const w=watchedDates(ds); const keep={};
     for(const k of w){ const cur=statutOf(k); if(cur==null) continue; keep[k]=cur; const prev=STAT[k];
@@ -455,6 +458,16 @@ if(IS_OBS){
       if(moved || now-lastSnap>(hot?3000:300000)){ lastSnap=now; snapshot(); }
       await sleep(hot?2000:20000);
     }catch(e){ L('obs err '+e.message); await sleep(5000); } } })();
+    /* SENTINELLE temps reel : lit en continu les dates surveillees, detecte le TOP (14:00 bookable) ->
+       GO (e=sortie, traverse le mur reel/blanc grace au fix onMsg) + ALERTE immediate. Cadence = requete ~0,5s (plancher 80ms). */
+    (async()=>{ while(!W.stopped){ try{
+      const w=watchedDates(DATES());
+      if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a.st===200){ learnIds(a); const now=Date.now();
+        for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
+          const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
+          if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
+        checkStatus(w); } }
+    }catch(e){} await sleep(80); } })();
   };
 }
 
