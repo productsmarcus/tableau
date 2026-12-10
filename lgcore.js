@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1b';
+const VER='core1c';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -302,7 +302,44 @@ if(!IS_OBS){
   /* boucle principale : surveille les dates actives, tire CELLE QUI SORT (une a la fois), garde l'autre.
      Pour une date NOTEE -> anticipation autour de son heure (13:59/09:59). Pour une date ABSENTE -> detection
      temps reel des 7 donnees (re-sortie hors horaire). La surveillance NE MEURT JAMAIS. */
+  /* ===== MODE TEST (opt-in via lgTest) : cible UN creneau precis (ex 14:30 non strategique) pour valider EN REEL
+     la chaine de reservation + les chronos (detection->resa) et la bascule quota (plafond reduit via lgHourCap).
+     Inerte si lgTest absent. Format lgTest : "2026-12-15 14:30 1,2,3" (chrono) ou "... 1,2,3 burn" (quota). A RETIRER apres le test. ===== */
+  W.startTest=function(){
+    const spec=String(LS.getItem('lgTest')||'').trim();
+    const m=spec.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s+([\d,]+)(\s+burn)?/);
+    if(!m){ L('MODE TEST : lgTest invalide « '+spec+' » (attendu "2026-12-15 14:30 1,2,3 [burn]")'); return; }
+    const TD=m[1], TH=m[2], TN=m[3].split(',').map(Number).filter(x=>x>=1&&x<=12), BURN=!!m[4];
+    const lsd=TD+'T'+TH+':00', CAP=+(LS.getItem('lgHourCap')||400), TID={}, detFree={};
+    L('MODE TEST · '+TD+' '+TH+' · numeros '+TN.map(pad).join('/')+(BURN?' · test QUOTA (plafond '+CAP+')':' · test CHRONO')+(DRY()?' · A BLANC':' · REEL'));
+    ntfy('MODE TEST',PNAME+' en mode test : '+TD+' '+TH+' numeros '+TN.map(pad).join('/')+(BURN?' (quota)':' (chrono)')+(DRY()?' [a blanc]':''),'e=test d='+TD+' r='+ROLE,2);
+    function tbody(n,id){ const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot; const st=new Date(lsd), en=new Date(st.getTime()+15*60000); const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000'; s.startDate=f(st); s.endDate=f(en); s.resource={id:id,name:'Créneau '+pad(n)}; return cb; }
+    async function grab(n,id,tdet){ if(DRY()){ L('TEST A BLANC : aurait pris '+pad(n)+' '+TH); return true; }
+      const t1=Date.now(); const c=await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(n,id),'create'); const it=c.j&&c.j.results&&c.j.results[0]; if(!(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id)){ L('TEST '+pad(n)+' create KO ('+c.st+')'); return false; }
+      const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id; const kk=await P('/_api/cart-v2/v2/carts',kb,'cart'); const cid=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cid){ L('TEST '+pad(n)+' cart KO'); return false; }
+      const od=await P('/_api/cart-v2/v2/carts/'+cid+'/place-order',{cartId:cid},'order');
+      if(od.st===200){ const dt=Date.now()-tdet, ch=Date.now()-t1; L('TEST RESERVE '+pad(n)+' '+TH+' · detection->resa '+dt+' ms · chaine '+ch+' ms'); ntfy('test resa '+pad(n),PNAME+' TEST a pris '+pad(n)+' '+TH+' · detection->resa '+dt+' ms · chaine '+ch+' ms','e=testbook d='+TD+' n='+n+' dt='+dt+' ch='+ch,4); return true; }
+      L('TEST '+pad(n)+' order KO ('+od.st+')'); return false; }
+    (async()=>{ let burned=0, back=false;
+      while(!W.stopped){ try{
+        if(PAUSE()){ bar('TEST en pause'); await sleep(2000); continue; }
+        const a=await slots(TD,TD);
+        if(a.st===200){ const ms=((a.j&&a.j.timeSlots)||[]).find(s=>String(s.localStartDate).startsWith(lsd));
+          (ms&&ms.availableResources||[]).flatMap(g=>g.resources||[]).forEach(r=>{ const n=+String(r.name||'').replace(/\D/g,''); if(n&&r.id) TID[n]=r.id; });
+          const s7=ms?slot7(ms):{present:false}, free=(s7.free||[]);
+          if(!BURN){ bar('TEST CHRONO '+TD+' '+TH+' · libres cibles : '+(free.filter(n=>TN.includes(n)).map(pad).join('/')||'aucun')+' · libere-en un pour voir le tir');
+            for(const n of TN){ if(free.includes(n)&&TID[n]){ if(!detFree[n]) detFree[n]=Date.now(); if(await grab(n,TID[n],detFree[n])) detFree[n]=0; } } }
+          else { bar('TEST QUOTA '+hrN()+'/'+CAP+(back?' -> TIR NORMAL (aveugle coupe)':' (montee en cours)'));
+            if(DRY()){ L('TEST QUOTA : passe le profil en REEL pour ce test (a blanc = pas de vraie creation)'); await sleep(4000); }
+            else if(!back){ if(quotaOK()){ await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(TN[0],'lgtest-invalid'),'create'); burned++; if(burned%5===0) L('TEST QUOTA : creation #'+burned+' (hr='+hrN()+'/'+CAP+')'); }
+              else { back=true; L('TEST QUOTA : plafond '+CAP+' atteint ('+hrN()+' creations) -> bascule TIR NORMAL (aveugle coupe)'); ntfy('test quota atteint',PNAME+' TEST : plafond '+CAP+' atteint ('+hrN()+' creations) -> bascule en tir normal, aveugle coupe.','e=testquota d='+TD+' n='+hrN(),4); } } }
+        }
+      }catch(e){ L('TEST err '+(e&&e.message)); }
+      await sleep(BURN&&!back?150:300); }
+    })();
+  };
   W.startTireur=function(){ if(!TPL){ L('arret : aucun modele (lgTpl)'); return; }
+    if(LS.getItem('lgTest')){ W.startTest(); return; }   /* MODE TEST opt-in -> remplace le fonctionnement normal */
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
