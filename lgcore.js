@@ -121,7 +121,10 @@ function listen(){ try{
 /* ---- lecture dispo + parsing des 7 DONNEES d'etat par date+heure ----
    7 donnees : presence, bookable, tooEarlyToBook, tooLate, bookOnlineDisabled,
    remainingCapacity, availableResources (liste des numeros libres). */
-async function slots(from,to){ const a=await P('/_api/service-availability/v2/time-slots',{serviceId:SVC,fromLocalDate:from+'T00:00:00',toLocalDate:to+'T23:59:59',timeZone:'Europe/Paris',includeNonBookable:true,shouldReturnAllResources:true},'read'); if(a.st===200) W.lr=Date.now(); return a; }
+let _r429=0;
+function read429(){ const now=Date.now(); if(now-_r429>300000){ _r429=now; L('ALERTE 429 lectures (temps reel degrade -> ralentissement)');
+  try{ ntfy('ALERTE 429 LECTURES','ALERTE — 429 sur les LECTURES : la surveillance temps reel est rate-limitee. La detection des sorties a date INCONNUE est degradee. Ralentissement auto en cours.','e=r429 t='+now,5); }catch(e){} } }
+async function slots(from,to){ const a=await P('/_api/service-availability/v2/time-slots',{serviceId:SVC,fromLocalDate:from+'T00:00:00',toLocalDate:to+'T23:59:59',timeZone:'Europe/Paris',includeNonBookable:true,shouldReturnAllResources:true},'read'); if(a.st===200) W.lr=Date.now(); else if(a.st===429) read429(); return a; }
 const freeNums=s=>{ if(!s) return []; const v=s.bookingPolicyViolations||{};
   if(s.bookable!==true || !(s.remainingCapacity>0) || Object.values(v).some(x=>x===true)) return [];
   return (s.availableResources||[]).flatMap(g=>g.resources||[]).map(r=>{ const m=String(r.name||'').match(/\d+/); return m?+m[0]:0; }).filter(n=>n>=1&&n<=12).sort((a,b)=>a-b); };
@@ -321,7 +324,7 @@ if(!IS_OBS){
         if(nw>=S.win0+ANTMAX) slp=Math.min(slp,8000);     /* heure theorique passee sans sortie -> veille 8s (re-sortie tardive possible) */
         else if(w0-nw<120000) slp=Math.min(slp,2000);     /* <2 min avant la fenetre notee -> 2s */
         else slp=Math.min(slp,20000); }                   /* sinon 20s */
-      if(SENT) slp=80;   /* SENTINELLE : lecture en continu (le temps reel est cale par la requete ~0,5s, pas par ce plancher) */
+      if(SENT) slp=(a&&a.st===429)?5000:80;   /* SENTINELLE : lecture continue (plancher 80ms) ; sur 429 -> ralentit a 5s (l'alerte 429 part via slots()) */
       bar((SENT?'SENTINELLE ':'surveille ')+act.map(k=>k.slice(8)).join(' + ')+' (7 donnees)');
       for(let w=0;w<slp&&!W.stopped;w+=1000){ await sleep(Math.min(1000,slp-w)); if(act.some(k=>W.openSig[k]>Date.now()-300000)) break; }   /* un signal de sortie coupe la veille -> reaction <1s */
     }catch(e){ L('err boucle : '+e.message); await sleep(3000); } } })();
@@ -460,14 +463,14 @@ if(IS_OBS){
     }catch(e){ L('obs err '+e.message); await sleep(5000); } } })();
     /* SENTINELLE temps reel : lit en continu les dates surveillees, detecte le TOP (14:00 bookable) ->
        GO (e=sortie, traverse le mur reel/blanc grace au fix onMsg) + ALERTE immediate. Cadence = requete ~0,5s (plancher 80ms). */
-    (async()=>{ while(!W.stopped){ try{
+    (async()=>{ let bk=80; while(!W.stopped){ try{ bk=80;
       const w=watchedDates(DATES());
-      if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a.st===200){ learnIds(a); const now=Date.now();
+      if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
           if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
         checkStatus(w); } }
-    }catch(e){} await sleep(80); } })();
+    }catch(e){} await sleep(bk); } })();
   };
 }
 
