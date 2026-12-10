@@ -307,10 +307,10 @@ if(!IS_OBS){
      Inerte si lgTest absent. Format lgTest : "2026-12-15 14:30 1,2,3" (chrono) ou "... 1,2,3 burn" (quota). A RETIRER apres le test. ===== */
   W.startTest=function(){
     const spec=String(LS.getItem('lgTest')||'').trim();
-    const m=spec.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s+([\d,]+)(\s+burn)?/);
-    if(!m){ L('MODE TEST : lgTest invalide « '+spec+' » (attendu "2026-12-15 14:30 1,2,3 [burn]")'); return; }
+    const m=spec.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s+([\d,]+)(\s+burn(\d+)?)?/);
+    if(!m){ L('MODE TEST : lgTest invalide « '+spec+' » (attendu "2026-12-15 14:30 1,2,3 [burn20]")'); return; }
     const TD=m[1], TH=m[2], TN=m[3].split(',').map(Number).filter(x=>x>=1&&x<=12), BURN=!!m[4];
-    const lsd=TD+'T'+TH+':00', CAP=+(LS.getItem('lgHourCap')||400), TID={}, detFree={};
+    const lsd=TD+'T'+TH+':00', CAP=m[5]?+m[5]:+(LS.getItem('lgHourCap')||400), TID={}, detFree={};
     L('MODE TEST · '+TD+' '+TH+' · numeros '+TN.map(pad).join('/')+(BURN?' · test QUOTA (plafond '+CAP+')':' · test CHRONO')+(DRY()?' · A BLANC':' · REEL'));
     ntfy('MODE TEST',PNAME+' en mode test : '+TD+' '+TH+' numeros '+TN.map(pad).join('/')+(BURN?' (quota)':' (chrono)')+(DRY()?' [a blanc]':''),'e=test d='+TD+' r='+ROLE,2);
     function tbody(n,id){ const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot; const st=new Date(lsd), en=new Date(st.getTime()+15*60000); const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000'; s.startDate=f(st); s.endDate=f(en); s.resource={id:id,name:'Créneau '+pad(n)}; return cb; }
@@ -331,7 +331,7 @@ if(!IS_OBS){
             for(const n of TN){ if(free.includes(n)&&TID[n]){ if(!detFree[n]) detFree[n]=Date.now(); if(await grab(n,TID[n],detFree[n])) detFree[n]=0; } } }
           else { bar('TEST QUOTA '+hrN()+'/'+CAP+(back?' -> TIR NORMAL (aveugle coupe)':' (montee en cours)'));
             if(DRY()){ L('TEST QUOTA : passe le profil en REEL pour ce test (a blanc = pas de vraie creation)'); await sleep(4000); }
-            else if(!back){ if(quotaOK()){ await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(TN[0],'lgtest-invalid'),'create'); burned++; if(burned%5===0) L('TEST QUOTA : creation #'+burned+' (hr='+hrN()+'/'+CAP+')'); }
+            else if(!back){ if(quotaOK()&&hrN()<CAP){ await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(TN[0],'lgtest-invalid'),'create'); burned++; if(burned%5===0) L('TEST QUOTA : creation #'+burned+' (hr='+hrN()+'/'+CAP+')'); }
               else { back=true; L('TEST QUOTA : plafond '+CAP+' atteint ('+hrN()+' creations) -> bascule TIR NORMAL (aveugle coupe)'); ntfy('test quota atteint',PNAME+' TEST : plafond '+CAP+' atteint ('+hrN()+' creations) -> bascule en tir normal, aveugle coupe.','e=testquota d='+TD+' n='+hrN(),4); } } }
         }
       }catch(e){ L('TEST err '+(e&&e.message)); }
