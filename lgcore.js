@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1c';
+const VER='core1d';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -307,12 +307,13 @@ if(!IS_OBS){
      Inerte si lgTest absent. Format lgTest : "2026-12-15 14:30 1,2,3" (chrono) ou "... 1,2,3 burn" (quota). A RETIRER apres le test. ===== */
   W.startTest=function(){
     const spec=String(LS.getItem('lgTest')||'').trim();
-    const m=spec.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s+([\d,]+)(\s+burn(\d+)?)?/);
-    if(!m){ L('MODE TEST : lgTest invalide « '+spec+' » (attendu "2026-12-15 14:30 1,2,3 [burn20]")'); return; }
-    const TD=m[1], TH=m[2], TN=m[3].split(',').map(Number).filter(x=>x>=1&&x<=12), BURN=!!m[4];
-    const lsd=TD+'T'+TH+':00', CAP=m[5]?+m[5]:+(LS.getItem('lgHourCap')||400), TID={}, detFree={};
-    L('MODE TEST · '+TD+' '+TH+' · numeros '+TN.map(pad).join('/')+(BURN?' · test QUOTA (plafond '+CAP+')':' · test CHRONO')+(DRY()?' · A BLANC':' · REEL'));
-    ntfy('MODE TEST',PNAME+' en mode test : '+TD+' '+TH+' numeros '+TN.map(pad).join('/')+(BURN?' (quota)':' (chrono)')+(DRY()?' [a blanc]':''),'e=test d='+TD+' r='+ROLE,2);
+    const m=spec.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s+([\d,]+)(?:\s+(burn|anticip)(\d+)?)?/);
+    if(!m){ L('MODE TEST : lgTest invalide « '+spec+' » (attendu "2026-12-15 14:30 1,2,3 [burn20|anticip]")'); return; }
+    const TD=m[1], TH=m[2], TN=m[3].split(',').map(Number).filter(x=>x>=1&&x<=12), BURN=m[4]==='burn', ANTICIP=m[4]==='anticip';
+    const lsd=TD+'T'+TH+':00', CAP=m[5]?+m[5]:+(LS.getItem('lgHourCap')||400), CUT=(m[5]?+m[5]:20)*1000, TID={}, detFree={};
+    const MODL=BURN?'test QUOTA (plafond '+CAP+')':ANTICIP?'test ANTICIPE (coupe '+(CUT/1000)+'s)':'test CHRONO';
+    L('MODE TEST · '+TD+' '+TH+' · numeros '+TN.map(pad).join('/')+' · '+MODL+(DRY()?' · A BLANC':' · REEL'));
+    ntfy('MODE TEST',PNAME+' en mode test : '+TD+' '+TH+' numeros '+TN.map(pad).join('/')+' ('+(BURN?'quota':ANTICIP?'anticipe':'chrono')+')'+(DRY()?' [a blanc]':''),'e=test d='+TD+' r='+ROLE,2);
     function tbody(n,id){ const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot; const st=new Date(lsd), en=new Date(st.getTime()+15*60000); const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000'; s.startDate=f(st); s.endDate=f(en); s.resource={id:id,name:'Créneau '+pad(n)}; return cb; }
     async function grab(n,id,tdet){ if(DRY()){ L('TEST A BLANC : aurait pris '+pad(n)+' '+TH); return true; }
       const t1=Date.now(); const c=await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(n,id),'create'); const it=c.j&&c.j.results&&c.j.results[0]; if(!(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id)){ L('TEST '+pad(n)+' create KO ('+c.st+')'); return false; }
@@ -320,6 +321,21 @@ if(!IS_OBS){
       const od=await P('/_api/cart-v2/v2/carts/'+cid+'/place-order',{cartId:cid},'order');
       if(od.st===200){ const dt=Date.now()-tdet, ch=Date.now()-t1; L('TEST RESERVE '+pad(n)+' '+TH+' · detection->resa '+dt+' ms · chaine '+ch+' ms'); ntfy('test resa '+pad(n),PNAME+' TEST a pris '+pad(n)+' '+TH+' · detection->resa '+dt+' ms · chaine '+ch+' ms','e=testbook d='+TD+' n='+n+' dt='+dt+' ch='+ch,4); return true; }
       L('TEST '+pad(n)+' order KO ('+od.st+')'); return false; }
+    async function runAnticip(){ const n=TN[0];
+      bar('TEST ANTICIPE · libere le '+pad(n)+' '+TH+' une 1re fois pour ARMER');
+      ntfy('anticipe pret',PNAME+' TEST ANTICIPE : libere le '+pad(n)+' '+TH+' une 1re fois pour armer (j\'apprends l\'id et je te le rends).','e=testready d='+TD+' n='+n,2);
+      while(!W.stopped&&!TID[n]){ try{ const a=await slots(TD,TD); if(a.st===200){ const ms=((a.j&&a.j.timeSlots)||[]).find(s=>String(s.localStartDate).startsWith(lsd)); (ms&&ms.availableResources||[]).flatMap(g=>g.resources||[]).forEach(r=>{ const x=+String(r.name||'').replace(/\D/g,''); if(x&&r.id) TID[x]=r.id; }); const s7=ms?slot7(ms):{present:false}; if(TID[n]&&(s7.free||[]).includes(n)&&!DRY()) await grab(n,TID[n],Date.now()); } }catch(e){} await sleep(300); }
+      if(!TID[n]||W.stopped) return; const id=TID[n];
+      bar('TEST ANTICIPE ARME sur '+pad(n)+' '+TH+' -> LIBERE MAINTENANT'); L('ANTICIPE ARME '+pad(n)+' -> libere maintenant (coupe auto '+(CUT/1000)+'s)');
+      ntfy('anticipe arme',PNAME+' TEST ANTICIPE ARME sur '+pad(n)+' '+TH+' -> LIBERE le creneau MAINTENANT (coupe auto '+(CUT/1000)+'s).','e=testarm d='+TD+' n='+n,4);
+      const t0=Date.now(); let att=0, won=false;
+      while(!won&&!W.stopped&&Date.now()<t0+CUT){ att++;
+        if(DRY()){ await sleep(150); continue; }
+        try{ const c=await P('/_api/bookings-service/v2/bulk/bookings/create',tbody(n,id),'create'); const it=c.j&&c.j.results&&c.j.results[0];
+          if(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id){ const tWin=Date.now(); const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id; const kk=await P('/_api/cart-v2/v2/carts',kb,'cart'); const cid=kk.j&&kk.j.cart&&kk.j.cart.id; if(cid){ const od=await P('/_api/cart-v2/v2/carts/'+cid+'/place-order',{cartId:cid},'order'); if(od.st===200){ const fin=Date.now()-tWin, since=tWin-t0; won=true; L('ANTICIPE GAGNE '+pad(n)+' apres '+att+' tirs ('+since+' ms) · finalisation '+fin+' ms'); ntfy('anticipe resa',PNAME+' TEST ANTICIPE a pris '+pad(n)+' '+TH+' · gagne au tir '+att+' ('+since+' ms d\'aveugle) · finalisation panier+commande '+fin+' ms','e=testbook d='+TD+' n='+n+' att='+att+' fin='+fin+' mode=anticip',4); break; } } } }catch(e){}
+        await sleep(150); }
+      if(!won){ L('ANTICIPE coupe apres '+att+' tirs (garde quota)'); ntfy('anticipe coupe',PNAME+' TEST ANTICIPE coupe apres '+att+' tirs aveugles (pas de liberation vue, quota protege).','e=testcut d='+TD+' n='+att,3); } }
+    if(ANTICIP){ runAnticip(); return; }
     (async()=>{ let burned=0, back=false;
       while(!W.stopped){ try{
         if(PAUSE()){ bar('TEST en pause'); await sleep(2000); continue; }
