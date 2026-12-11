@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.2
+// @version      1.3
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.2', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.3', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -178,7 +178,9 @@ const CMD_MS=8000;
 function cmdDone(){ try{ return JSON.parse(LS.getItem('lgGesDone')||'[]'); }catch(e){ return []; } }
 function cmdMark(id){ try{ const d=cmdDone(); if(!d.includes(id)){ d.push(id); while(d.length>300) d.shift(); LS.setItem('lgGesDone',JSON.stringify(d)); } }catch(e){} }
 async function pollCmds(){ if(G.stopped) return;
-  let data; try{ const r=await fetch(CMD_URL+'?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return; data=await r.json(); }catch(e){ return; }
+  /* URL canonique SANS query : GitHub purge son CDN a chaque push dessus (frais en quelques s).
+     Un ?t= fabriquerait au contraire une variante figee non purgee -> on l'evite. */
+  let data; try{ const r=await fetch(CMD_URL,{cache:'no-store'}); if(!r.ok) return; data=await r.json(); }catch(e){ return; }
   const first = LS.getItem('lgGesDone')==null;             /* tout premier passage de ce profil */
   const done = cmdDone();
   (data.commands||[]).forEach(c=>{
