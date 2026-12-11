@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.4
+// @version      1.5
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.4', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.5', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -76,33 +76,56 @@ async function grab(date,time,n,rid){
   const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId});
   return od.st===200;
 }
-function prendre(date,time,n,durMin){
-  const id='P|'+date+'|'+time+'|'+n;
-  if(G.jobs[id]){ status('deja en surveillance : '+ddmm(date)+' '+time+' créneau '+n); return; }
-  const job={stop:false, start:Date.now(), dur:durMin*60000, label:ddmm(date)+' '+time+' c'+n};
+/* etiquette d'un jeu de creneaux : "5" / "1,2,3" (OU) / "1+2+3" (ET) */
+function numsLabel(nums,mode){ return nums.join(mode==='all'?'+':(mode==='any'?',':'')); }
+function jobId(date,time,nums,mode){ return 'P|'+date+'|'+time+'|'+numsLabel(nums,mode); }
+function motCreneaux(nums,mode){ return mode==='all' ? 'créneaux '+nums.join('+')
+  : mode==='any' ? 'créneaux '+nums.join(' ou ')+' (une parmi)'
+  : 'créneau '+nums[0]; }
+
+/* PRENDRE : surveille 1..N creneaux (meme date/heure) et prend selon le mode :
+   'one' = un seul creneau ; 'any' (OU) = prend le 1er libre puis s'arrete ;
+   'all' (ET) = prend chacun des qu'il se libere, jusqu'a tous les avoir (ou expiration).
+   Une seule lecture par cycle couvre tous les creneaux -> meme cout quota qu'un seul. */
+function prendre(date,time,nums,mode,durMin){
+  const id=jobId(date,time,nums,mode); const lbl=numsLabel(nums,mode); const mot=motCreneaux(nums,mode);
+  if(G.jobs[id]){ status('déjà en surveillance : '+ddmm(date)+' '+time+' c'+lbl); return; }
+  const job={stop:false, start:Date.now(), dur:durMin*60000, date, time, nums:nums.slice(), mode, pending:nums.slice(), label:ddmm(date)+' '+time+' c'+lbl};
   G.jobs[id]=job; refreshJobs();
-  gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' (jusqu\'à '+durMin+' min)',3);
-  (async()=>{ let lastHb=Date.now();
+  gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot+' (jusqu\'à '+durMin+' min)',3);
+  (async()=>{ let lastHb=Date.now(); const got=[];
     try{
       while(!job.stop && !G.stopped && Date.now()<job.start+job.dur){
-        if(Date.now()-lastHb>=HB){ lastHb=Date.now(); gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n,2); }
+        if(Date.now()-lastHb>=HB){ lastHb=Date.now(); gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot,2); }
         let a; try{ a=await slots(date); }catch(e){ a={st:0}; }
         if(a.st===200){
           const s=((a.j&&a.j.timeSlots)||[]).find(x=>String(x.localStartDate).startsWith(date+'T'+time));
-          const fi=freeInfo(s,n);
-          if(fi.free){
-            const tDet=Date.now();                                   /* top depart : detection de la liberation */
-            const won=await grab(date,time,n,fi.id);
-            if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2); /* detection -> rdv confirme */
-              gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
-              status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'); delete G.jobs[id]; refreshJobs(); return; }
+          for(const n of job.pending.slice()){            /* parcourt les creneaux encore a prendre */
+            if(job.stop) break;
+            const fi=freeInfo(s,n);
+            if(fi.free){
+              const tDet=Date.now();                      /* top depart : detection de la liberation */
+              const won=await grab(date,time,n,fi.id);
+              if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
+                got.push(n); job.pending=job.pending.filter(x=>x!==n);
+                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
+                status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
+                refreshJobs();
+                if(mode!=='all'){ delete G.jobs[id]; refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
+                if(!job.pending.length){ delete G.jobs[id]; refreshJobs(); return; } /* 'all' : tous pris */
+              }
+            }
           }
         }
         await sleep(a.st===429?5000:80);   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
       }
       delete G.jobs[id]; refreshJobs();
-      if(!job.stop){ gntfy('PRENDRE · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · DURÉE EXPIRÉE',4); status('⏱️ durée expirée sans prise : créneau '+n+' ('+ddmm(date)+' '+time+')'); }
-      else status('surveillance arrêtée : créneau '+n+' ('+ddmm(date)+' '+time+')');
+      if(job.stop){ status('surveillance arrêtée : '+ddmm(date)+' '+time+' c'+lbl); }
+      else if(mode==='all'){
+        if(got.length){ gntfy('PRENDRE · '+ddmm(date)+' '+time+' · '+TAG+' · pris '+got.join('+')+' · NON PRIS '+job.pending.join('+')+' · DURÉE EXPIRÉE',4); status('⏱️ durée expirée · pris '+got.join('+')+' · reste '+job.pending.join('+')); }
+        else { gntfy('PRENDRE · '+ddmm(date)+' '+time+' · créneaux '+nums.join('+')+' · '+TAG+' · DURÉE EXPIRÉE (aucun pris)',4); status('⏱️ durée expirée sans prise · créneaux '+nums.join('+')); }
+      }
+      else { gntfy('PRENDRE · '+ddmm(date)+' '+time+' · '+mot+' · '+TAG+' · DURÉE EXPIRÉE',4); status('⏱️ durée expirée sans prise · '+mot); }
     }catch(e){ delete G.jobs[id]; refreshJobs(); status('erreur prendre : '+(e&&e.message)); }
   })();
 }
@@ -127,23 +150,48 @@ function parseDate(s){ if(!s) return null; const m=s.match(/^(\d{1,2})\/(\d{1,2}
   if(!(d>=1&&d<=31&&mo>=1&&mo<=12)) return null; let dt=new Date(y,mo-1,d); if(isNaN(dt)) return null;
   if(m[3]==null && dt.getTime()<now.getTime()-86400000) dt=new Date(y+1,mo-1,d);   /* annee omise + deja passee -> annee suivante */
   return ymd(dt); }
-function parseCmd(line){ const t=line.trim().split(/\s+/); const act=(t[0]||'').toLowerCase();
-  if(act!=='prendre'&&act!=='annuler'&&act!=='stop') return {err:'Format : "prendre JJ/MM HH:MM N [minutes]"  ou  "annuler JJ/MM HH:MM N"'};
+/* un creneau "5", ou une liste "1,2,3" (OU) / "1+2+3" (ET). Tolere aussi les mots "ou"/"et" colles par espaces en amont (normalises). */
+function parseNums(spec){ if(!spec) return null;
+  let mode,parts;
+  if(spec.indexOf('+')>=0){ mode='all'; parts=spec.split('+'); }
+  else if(spec.indexOf(',')>=0){ mode='any'; parts=spec.split(','); }
+  else { mode='one'; parts=[spec]; }
+  const nums=[]; for(const p of parts){ const n=+p; if(!Number.isInteger(n)||!(n>=1&&n<=12)) return null; if(!nums.includes(n)) nums.push(n); }
+  if(!nums.length) return null; if(mode!=='one'&&nums.length<2) mode='one';
+  return {nums,mode}; }
+function parseCmd(line){
+  /* normalise les mots "et"/"ou" en +/, : "1 et 2 et 3" -> "1+2+3" ; "1 ou 2 ou 3" -> "1,2,3" */
+  const norm=line.trim().replace(/\s+/g,' ').replace(/\s*\bet\b\s*/gi,'+').replace(/\s*\bou\b\s*/gi,',');
+  const t=norm.split(/\s+/); const act=(t[0]||'').toLowerCase();
+  if(act!=='prendre'&&act!=='annuler'&&act!=='stop') return {err:'Format : "prendre JJ/MM HH:MM N [min]"  ·  liste : 1,2,3 (ou)  /  1+2+3 (et)  ·  "annuler JJ/MM HH:MM N"'};
   const date=parseDate(t[1]); if(!date) return {err:'date invalide (ex : 17/12 ou 17/12/2026)'};
   const tm=(t[2]||'').match(/^(\d{1,2}):(\d{2})$/); if(!tm) return {err:'heure invalide (ex : 14:00)'};
   const time=pad(+tm[1])+':'+tm[2];
-  const n=+t[3]; if(!(n>=1&&n<=12)) return {err:'créneau invalide (1 à 12)'};
+  const pn=parseNums(t[3]); if(!pn) return {err:'créneau(x) invalide(s) — ex : 5  /  1,2,3 (ou)  /  1+2+3 (et), chacun de 1 à 12'};
   const dur = act==='prendre' ? (t[4]!=null&&+t[4]>0?+t[4]:DEFAULT_DUR) : 0;
-  return {act,date,time,n,dur}; }
+  return {act,date,time,nums:pn.nums,mode:pn.mode,dur}; }
 
 function exec(line){ if(!line||!line.trim()) return;
   if(!TPL){ status('⚠️ modèle (lgTpl) manquant : copie-le depuis le profil '+ (TAG||'nat/lal/tho') +' correspondant.'); return; }
   const c=parseCmd(line); if(c.err){ status(c.err); return; }
-  if(c.act==='annuler'){ const id='P|'+c.date+'|'+c.time+'|'+c.n;
-    if(G.jobs[id]){ G.jobs[id].stop=true; status('surveillance arrêtée : '+ddmm(c.date)+' '+c.time+' créneau '+c.n); gntfy('surveillance ARRÊTÉE · '+TAG+' · '+ddmm(c.date)+' '+c.time+' · créneau '+c.n,3); }   /* une surveillance en cours ? -> on l'arrete */
-    else { status('annulation en cours…'); annuler(c.date,c.time,c.n); } }                                                                                                                                              /* sinon -> on annule la reservation detenue */
-  else if(c.act==='stop'){ const id='P|'+c.date+'|'+c.time+'|'+c.n; if(G.jobs[id]){ G.jobs[id].stop=true; status('arrêt de la surveillance : '+ddmm(c.date)+' '+c.time+' créneau '+c.n); } else status('aucune surveillance pour '+ddmm(c.date)+' '+c.time+' créneau '+c.n); }
-  else { status('surveillance lancée : '+ddmm(c.date)+' '+c.time+' créneau '+c.n+' pendant '+c.dur+' min'); prendre(c.date,c.time,c.n,c.dur); }
+  if(c.act==='annuler'||c.act==='stop'){
+    /* 1) arrete toute surveillance active qui recouvre un de ces creneaux a cette date/heure */
+    let stopped=[];
+    for(const jid in G.jobs){ const j=G.jobs[jid]; if(j.date===c.date && j.time===c.time && (j.nums||[]).some(x=>c.nums.includes(x))){ j.stop=true; stopped.push(...j.nums); } }
+    stopped=[...new Set(stopped)];
+    if(stopped.length){ status('surveillance arrêtée : '+ddmm(c.date)+' '+c.time+' c'+stopped.join(',')); gntfy('surveillance ARRÊTÉE · '+TAG+' · '+ddmm(c.date)+' '+c.time+' · créneau(x) '+stopped.join(','),3); }
+    /* 2) 'annuler' annule EN PLUS les reservations des creneaux non couverts par une surveillance ; 'stop' se contente d'arreter */
+    if(c.act==='annuler'){
+      const toCancel=c.nums.filter(n=>!stopped.includes(n));
+      if(toCancel.length){ status('annulation en cours… c'+toCancel.join(',')); (async()=>{ for(const n of toCancel){ await annuler(c.date,c.time,n); } })(); }
+      else if(!stopped.length) status('rien à faire');
+    } else if(!stopped.length) status('aucune surveillance pour '+ddmm(c.date)+' '+c.time+' c'+c.nums.join(','));
+    return;
+  }
+  /* prendre */
+  const desc = c.mode==='all' ? 'créneaux '+c.nums.join('+')+' (tous)' : c.mode==='any' ? 'créneaux '+c.nums.join(' ou ')+' (une parmi)' : 'créneau '+c.nums[0];
+  status('surveillance lancée : '+ddmm(c.date)+' '+c.time+' '+desc+' pendant '+c.dur+' min');
+  prendre(c.date,c.time,c.nums,c.mode,c.dur);
 }
 
 /* ================= interface (champ de commande sur la page) ================= */
@@ -157,7 +205,7 @@ function ui(){ if(document.getElementById('lgGesBox')) return;
   const box=document.createElement('div'); box.id='lgGesBox';
   box.style.cssText='position:fixed;right:10px;bottom:46px;z-index:2147483647;background:#1b4332;color:#fff;font:13px system-ui;padding:10px;border-radius:8px;width:340px;box-shadow:0 3px 12px rgba(0,0,0,.45)';
   box.innerHTML='<div style="font-weight:700;margin-bottom:6px">🌾 Gestion créneaux · '+(TPL?PNAME:'⚠️ lgTpl manquant')+'</div>'
-    +'<input id="lgGesIn" placeholder="prendre 17/12 14:00 5 240   /   annuler 17/12 14:00 5" style="width:100%;box-sizing:border-box;padding:6px;border-radius:4px;border:none;margin-bottom:5px;font:13px system-ui">'
+    +'<input id="lgGesIn" placeholder="prendre 17/12 14:00 5 240  ·  1,2,3 (ou)  ·  1+2+3 (et)  ·  annuler 17/12 14:00 5" style="width:100%;box-sizing:border-box;padding:6px;border-radius:4px;border:none;margin-bottom:5px;font:13px system-ui">'
     +'<button id="lgGesRun" style="width:100%;padding:7px;border:none;border-radius:4px;background:#2d6a4f;color:#fff;font-weight:700;cursor:pointer">Lancer</button>'
     +'<div id="lgGesStatus" style="margin-top:7px;font-size:12px;opacity:.95;min-height:16px"></div>'
     +'<div id="lgGesJobs" style="margin-top:4px;font-size:11px;opacity:.85"></div>';
