@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1f';
+const VER='core1g';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -467,6 +467,7 @@ if(IS_OBS){
        GO (e=sortie, traverse le mur reel/blanc grace au fix onMsg) + ALERTE immediate. Cadence = requete ~0,5s (plancher 80ms). */
     (async()=>{ let bk=80; while(!W.stopped){ try{ bk=80;
       const w=watchedDates(DATES());
+      bar('SENTINELLE '+(w.length?w.map(k=>k.slice(8)).join(' + '):'aucune date surveillee'));   /* controle visuel : dates surveillees affichees en continu */
       if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
