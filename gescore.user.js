@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.3
+// @version      1.4
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.3', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.4', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -91,8 +91,11 @@ function prendre(date,time,n,durMin){
           const s=((a.j&&a.j.timeSlots)||[]).find(x=>String(x.localStartDate).startsWith(date+'T'+time));
           const fi=freeInfo(s,n);
           if(fi.free){
+            const tDet=Date.now();                                   /* top depart : detection de la liberation */
             const won=await grab(date,time,n,fi.id);
-            if(won){ gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG,4); status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+')'); delete G.jobs[id]; refreshJobs(); return; }
+            if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2); /* detection -> rdv confirme */
+              gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
+              status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'); delete G.jobs[id]; refreshJobs(); return; }
           }
         }
         await sleep(a.st===429?5000:80);   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
