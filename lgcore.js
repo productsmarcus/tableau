@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1e';
+const VER='core1f';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -449,7 +449,7 @@ if(IS_OBS){
     STAT=keep; try{ LS.setItem('lgStat',JSON.stringify(STAT)); }catch(e){}
   }catch(e){} }
   W.startObs=function(){ L('obs1 '+VER+' pret ('+(DRY()?'a blanc':'reel')+')');
-    const DATES=()=>{ const t0=new Date(), ds=[]; for(let i=0;i<9;i++){ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); } return ds; };
+    const DATES=()=>{ const t0=new Date(), ds=[]; for(let i=0;i<16;i++){ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); } return ds; };   /* 16 j (aligne sur les tireurs) : obs1 suit les 2 memes dates surveillees, sans trou */
     (async()=>{ let lastSnap=0, lastRep=0; while(!W.stopped){ try{
       const ds=DATES(); if(ds.length) await scan(ds); const now=Date.now();
       checkStatus(ds);   /* ALERTE si le statut d'une des 2 dates surveillees a change */
