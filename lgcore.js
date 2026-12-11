@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1g';
+const VER='core1h';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -179,7 +179,7 @@ async function boot(){
 if(!IS_OBS){
   const RECOV = LS.getItem('lgRecoveryOnly')==='1';     /* Thomas : recuperation seule, ne tire pas la course */
   const LEAD  = ()=>LS.getItem('lgTirLead')!=='0';      /* meneur du tir a l'aveugle : ACTIF PAR DEFAUT (sauf reglage explicite a 0) */
-  const OFF_OUV=59, EARLY=10080, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=2000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
+  const OFF_OUV=59, EARLY=10080, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
   const getLSD   = k=>k+'T'+mainH(k)+':00';             /* CIBLE 14:00 (10:00 sam) UNIQUEMENT */
   const seanceTs = k=>new Date(getLSD(k)).getTime();
   const openMsOf = k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;   /* ~13:59:01 : le "top" attendu */
