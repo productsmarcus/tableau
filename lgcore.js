@@ -179,7 +179,7 @@ async function boot(){
 if(!IS_OBS){
   const RECOV = LS.getItem('lgRecoveryOnly')==='1';     /* Thomas : recuperation seule, ne tire pas la course */
   const LEAD  = ()=>LS.getItem('lgTirLead')!=='0';      /* meneur du tir a l'aveugle : ACTIF PAR DEFAUT (sauf reglage explicite a 0) */
-  const OFF_OUV=59, EARLY=10080, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
+  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
   const getLSD   = k=>k+'T'+mainH(k)+':00';             /* CIBLE 14:00 (10:00 sam) UNIQUEMENT */
   const seanceTs = k=>new Date(getLSD(k)).getTime();
   const openMsOf = k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;   /* ~13:59:01 : le "top" attendu */
@@ -232,9 +232,9 @@ if(!IS_OBS){
     if(c.st===200){ L('ANNULE '+pad(n)+' du '+k); W.mine[k]=(W.mine[k]||[]).filter(x=>x.n!==+n); if(W.tp[k]&&W.tp[k][P_]) W.tp[k][P_].delete(+n); ntfy('annule',PNAME+' a annule le Creneau '+pad(n)+' du '+k+'.','e=cancel d='+k+' n='+n,3); return true; }
     L('annulation '+pad(n)+' echec ('+c.st+')'); ntfy('a annuler a la main',PNAME+' : le Creneau '+pad(n)+' du '+k+' n\'a pas pu etre annule ('+c.st+').','e=warn d='+k+' n='+n,4); return false; }
   /* la ligne 14:00 s'ouvre (vue ou signalee) -> fenetre de tir */
-  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=Math.max(S.until||0,S.openAt+600000); L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k,3); }
+  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=S.openAt+TIRMAX;   /* fin du tir 3 min apres l'ouverture (phase repartition manuelle ; avant : 10 min) */ L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k,3); }
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
-  async function fire(k,S){ S.until=Math.max(S.until||0,Date.now()+600000); W._firing=k; L('TIR '+k+' : '+NS());
+  async function fire(k,S){ S.until=S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+NS());
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
       while(Date.now()<S.until&&!W.stopped&&!S.stop){ const fast=S.win0&&Date.now()>=S.win0-30000&&!S.openAt;
         if(infl<(fast?6:4)){ infl++; slots(k,k).then(a=>{ if(a.st!==429) use(a); }).catch(()=>{}).finally(()=>{ infl--; }); }
