@@ -326,7 +326,8 @@ if(!IS_OBS){
         if(nw>=S.win0+ANTMAX) slp=Math.min(slp,8000);     /* heure theorique passee sans sortie -> veille 8s (re-sortie tardive possible) */
         else if(w0-nw<120000) slp=Math.min(slp,2000);     /* <2 min avant la fenetre notee -> 2s */
         else slp=Math.min(slp,20000); }                   /* sinon 20s */
-      if(SENT) slp=(a&&a.st===429)?5000:80;   /* SENTINELLE : lecture continue (plancher 80ms) ; sur 429 -> ralentit a 5s (l'alerte 429 part via slots()) */
+      if(SENT){ const hotS=act.some(k=>{ const S=S_of(k); return !S.openAt && nw>=S.win0-240000; });   /* date pas encore sortie et >= 4 min avant le top (13:55:01 / 09:55:01) */
+        slp=(a&&a.st===429)?5000:(hotS?80:300); }   /* SENTINELLE : 300ms au calme, 80ms des 4 min avant le top jusqu'a la sortie ; sur 429 -> 5s */
       bar((SENT?'SENTINELLE ':'surveille ')+act.map(k=>k.slice(8)).join(' + ')+' (7 donnees)');
       for(let w=0;w<slp&&!W.stopped;w+=1000){ await sleep(Math.min(1000,slp-w)); if(act.some(k=>W.openSig[k]>Date.now()-300000)) break; }   /* un signal de sortie coupe la veille -> reaction <1s */
     }catch(e){ L('err boucle : '+e.message); await sleep(3000); } } })();
@@ -472,8 +473,9 @@ if(IS_OBS){
     }catch(e){ L('obs err '+e.message); await sleep(5000); } } })();
     /* SENTINELLE temps reel : lit en continu les dates surveillees, detecte le TOP (14:00 bookable) ->
        GO (e=sortie, traverse le mur reel/blanc grace au fix onMsg) + ALERTE immediate. Cadence = requete ~0,5s (plancher 80ms). */
-    (async()=>{ let bk=80; while(!W.stopped){ try{ bk=80;
-      const w=watchedDates(DATES());
+    (async()=>{ let bk=80; while(!W.stopped){ try{
+      const w=watchedDates(DATES()); const nw0=Date.now();
+      bk=w.some(k=>!(S[k]&&S[k].topSent) && nw0>=openMsOf(k)-240000)?80:300;   /* 300ms au calme, 80ms des 4 min avant le top jusqu'a la sortie */
       bar('SENTINELLE '+(w.length?w.map(k=>k.slice(8)).join(' + '):'aucune date surveillee'));   /* controle visuel : dates surveillees affichees en continu */
       if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
