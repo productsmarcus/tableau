@@ -363,8 +363,10 @@ if(IS_OBS){
   }catch(e){} };
   W.busy=()=>!!W._repActive;   /* reload obs1 bloque pendant une repartition (et le blackout du socle) */
   /* journal des mouvements (libere/pris) tous horaires — pour la page Creneaux disponibles */
-  W.mov=W.mov||[];
-  const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; };
+  /* 12/12 : mouvements conserves dans le navigateur d'obs1 (lgMov) -> survivent a un rechargement ; seances passees purgees, 200 max */
+  W.mov=W.mov||[]; try{ const _td=new Date(); const _t=_td.getFullYear()+'-'+String(_td.getMonth()+1).padStart(2,'0')+'-'+String(_td.getDate()).padStart(2,'0');
+    if(!W.mov.length) W.mov=(JSON.parse(LS.getItem('lgMov')||'[]')||[]).filter(m=>m&&m.d>=_t).slice(0,200); }catch(e){ W.mov=[]; }
+  const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; try{ LS.setItem('lgMov',JSON.stringify(W.mov)); }catch(e){} };
   /* surveillance : lit la dispo des 4 horaires, suit les 01-05 vus, detecte le TOP (14:00 bookable) -> e=sortie (1x/date) */
   async function scan(dates){ const a=await slots(dates[0],dates[dates.length-1]); if(a.st!==200) return; ingest(a,dates); }
   /* ingest : traite une lecture (boucle 20 s OU lecture sentinelle ~1/s). Tout changement d'un horaire
