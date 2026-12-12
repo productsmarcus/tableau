@@ -236,7 +236,11 @@ if(!IS_OBS){
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
   async function fire(k,S){ S.until=S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+NS());
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
-      while(Date.now()<S.until&&!W.stopped&&!S.stop){ const fast=S.win0&&Date.now()>=S.win0-30000&&!S.openAt;
+      while(Date.now()<S.until&&!W.stopped&&!S.stop){
+        /* AVANT la sortie : lecture UNE A LA FOIS (+80ms). Test du 12/12 : 8 profils, ~1,3 lecture/s chacun, 0 x 429 en 5 min ; l'equipe a une photo ~toutes les 85ms.
+           (en parallele, 6 en vol, le test a 150ms donnait des 429 au bout de ~25 s) */
+        if(!S.openAt){ try{ const a=await slots(k,k); if(a.st!==429) use(a); }catch(e){} await sleep(80); continue; }
+        const fast=false;   /* APRES la sortie : inchange (parallele, 4 en vol, 300ms) */
         if(infl<(fast?6:4)){ infl++; slots(k,k).then(a=>{ if(a.st!==429) use(a); }).catch(()=>{}).finally(()=>{ infl--; }); }
         await sleep(fast?100:300); } })();
     const jobs={};
@@ -305,12 +309,6 @@ if(!IS_OBS){
   W.startTireur=function(){ if(!TPL){ L('arret : aucun modele (lgTpl)'); return; }
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
-    /* TEST DE CHARGE TEMPORAIRE (12/12, a retirer) : 5 min de lecture UNE A LA FOIS (+80ms entre deux) apres chargement, seulement avant 21:30 (Paris). Lecture seule, aucun create. */
-    if(Date.now()<Date.parse('2026-12-12T20:30:00Z')) (async()=>{ const t0=Date.now(), end=t0+300000; let n=0,n429=0,nerr=0,lat=0,first429=0;
-      L('TEST CHARGE : lecture une a la fois +80ms pendant 5 min'); ntfy('test charge 1x80 debut',PNAME+' : lecture une a la fois +80ms pendant 5 min','e=rtest0',2);
-      while(Date.now()<end&&!W.stopped){ const t1=Date.now(); try{ const a=await slots('2026-12-22','2026-12-22'); n++; lat+=Date.now()-t1; if(a.st===429){ n429++; if(!first429) first429=Date.now(); } else if(a.st!==200) nerr++; }catch(e){ nerr++; } await sleep(80); }
-      const dur=(Date.now()-t0)/1000; const msg=PNAME+' ('+ROLE+') 1x80 : '+n+' lectures en '+Math.round(dur)+' s ('+(n/dur).toFixed(1)+'/s), 429 : '+n429+(first429?' (1er a '+Math.round((first429-t0)/1000)+' s)':'')+', autres erreurs : '+nerr+', latence moy '+(n?Math.round(lat/n):0)+' ms';
-      L('TEST CHARGE fin : '+msg); ntfy('test charge 1x80 fin',msg,'e=rtest n429='+n429,n429?4:3); })();
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
     const SENT=/^(nat1|nat2|lal1)$/.test(ROLE)||LS.getItem('lgSentinel')==='1';   /* nat1, nat2, lal1 = sentinelles temps reel (lecture continue), + obs1 ; configurable via lgSentinel=1 */
     (async()=>{ while(!W.stopped){ try{
