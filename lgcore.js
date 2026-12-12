@@ -86,8 +86,14 @@ async function tok(force){
 async function P(u,b,kind){
   const H={'accept':'application/json, text/plain, */*','content-type':'application/json','x-wix-brand':'wix','authorization':await tok(false)};
   if(TPL&&TPL.headers&&TPL.headers.commonconfig) H.commonconfig=TPL.headers.commonconfig;
-  let r=await net()(location.origin+u,{method:'POST',credentials:'include',cache:'no-store',headers:H,body:JSON.stringify(b)});
-  if(r.status===401||r.status===403){ H.authorization=await tok(true); r=await net()(location.origin+u,{method:'POST',credentials:'include',cache:'no-store',headers:H,body:JSON.stringify(b)}); }
+  /* 13/12 : une LECTURE sans reponse est coupee apres 8 s (avant : une requete pendue figeait la sentinelle pour toujours).
+     Jamais pour create/cart/order : leur issue serait incertaine. */
+  const go=()=>{ const o={method:'POST',credentials:'include',cache:'no-store',headers:H,body:JSON.stringify(b)};
+    if(kind!=='read') return net()(location.origin+u,o);
+    const ac=new AbortController(); o.signal=ac.signal; const t=setTimeout(()=>ac.abort(),8000);
+    return net()(location.origin+u,o).finally(()=>clearTimeout(t)); };
+  let r=await go();
+  if(r.status===401||r.status===403){ H.authorization=await tok(true); r=await go(); }
   if(kind==='create') hrInc();
   if(r.status===429){ if(kind&&W.c429[kind]!=null) W.c429[kind]++; (W.t429=W.t429||[]).push(Date.now()); if(W.t429.length>200) W.t429.shift(); }
   let j=null; try{ j=await r.json(); }catch(e){}
@@ -166,6 +172,14 @@ function doReload(reason){ if(!reloadGuardOK()){ after(15000,()=>doReload(reason
 W.armReloadAfterSeance=()=>{ L('seance finie -> reload dans 30 min'); after(30*60000, ()=>doReload('30 min apres seance')); };
 /* reload a la demande : Nathalie (ou obs1) pose lgReloadNow='1' ; consomme + recharge (avec gardes) */
 every(10000, ()=>{ if(LS.getItem('lgReloadNow')==='1'){ try{ LS.removeItem('lgReloadNow'); }catch(e){} doReload('demande'); } });
+/* 13/12 chien de garde : la boucle de lecture (sentinelle) pose W.hb a chaque tour (sommeil max 30 s).
+   Plus de tour depuis 60 s = boucle figee -> F5 (memes gardes : jamais en tir/repartition ni 13:50-14:30 ; sans decalage par profil).
+   Profils sans boucle de lecture (thomas) : W.hb absent -> jamais declenche. */
+every(10000, ()=>{ if(W._wdGo||!W.hb) return; if(W.busy()){ W.hb=Date.now(); return; }
+  const age=Date.now()-W.hb; if(age<60000||!reloadGuardOK()) return;
+  W._wdGo=true; L('chien de garde : boucle de lecture figee depuis '+Math.round(age/1000)+' s -> F5');
+  try{ ntfy('F5 auto '+ROLE,'Boucle de lecture figee depuis '+Math.round(age/1000)+' s : rechargement.','e=wd r='+ROLE,3); }catch(e){}
+  after(1500,()=>{ try{ location.reload(); }catch(e){} }); });
 
 /* ---- demarrage : jeton chaud, puis dispatch selon le role ---- */
 async function boot(){
@@ -311,7 +325,7 @@ if(!IS_OBS){
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
     const SENT=LS.getItem('lgSentinel')!=='0';   /* 12/12 : TOUS les tireurs sont sentinelles (lecture une a la fois, 300ms au calme / 80ms quand une seance est attendue) ; lgSentinel=0 pour en retirer un */
-    (async()=>{ while(!W.stopped){ try{
+    (async()=>{ while(!W.stopped){ W.hb=Date.now(); try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
       const {act,a}=await watchSet();
       if(!act.length){ bar('aucune seance a surveiller'); await sleep(30000); continue; }
@@ -490,7 +504,7 @@ if(IS_OBS){
     }catch(e){ L('obs err '+e.message); await sleep(5000); } } })();
     /* SENTINELLE temps reel : lit en continu les dates surveillees, detecte le TOP (14:00 bookable) ->
        GO (e=sortie, traverse le mur reel/blanc grace au fix onMsg) + ALERTE immediate. Cadence = requete ~0,5s (plancher 80ms). */
-    (async()=>{ let bk=80; while(!W.stopped){ try{
+    (async()=>{ let bk=80; while(!W.stopped){ W.hb=Date.now(); try{
       const w=watchedDates(DATES()); const nw0=Date.now();
       bk=w.some(k=>!(S[k]&&S[k].topSent) && nw0>=openMsOf(k)-240000)?80:300;   /* 300ms au calme, 80ms des 4 min avant le top jusqu'a la sortie */
       bar('SENTINELLE '+(w.length?w.map(k=>k.slice(8)).join(' + '):'aucune date surveillee'));   /* controle visuel : dates surveillees affichees en continu */
