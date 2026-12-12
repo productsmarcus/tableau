@@ -380,7 +380,7 @@ if(IS_OBS){
   /* cerveau repartition : N>L>T (plus petit d'abord), surplus annule ; transfert arme-puis-libere */
   async function repartition(k){ const st=S[k]; if(!st||st.repDone) return; st.repDone=true; W._repActive=true;
     try{
-      L('repartition '+k+' : releve des positions fraiches'); ntfy('repartition','Seance '+k+' : releve des positions.','e=report d='+k,1);
+      L('repartition '+k+' : releve des positions fraiches'); reqReport(k);   /* etape 1 : sans dry -> les tireurs reels relisent (lecture seule) */
       await sleep(6000);
       const held=[]; const seenN=new Set();
       for(const p of PRIO) teamNums(k,p).forEach(n=>{ if(n>=1&&n<=4&&!seenN.has(n)){ seenN.add(n); held.push({n,p}); } });
@@ -389,6 +389,12 @@ if(IS_OBS){
       const keep=new Set(plan.map(p=>p.n));
       const desc=PRIO.map(p=>NM[p]+' '+(teamNums(k,p).map(pad).join('/')||'rien')).join(' · ');
       L('repartition '+k+' : '+desc+' -> '+(plan.map(p=>NM[p.to]+'='+pad(p.n)+(p.from!==p.to?'(transf '+NM[p.from]+')':'(garde)')).join(', ')||'rien a faire'));
+      /* etape 1 : obs1 PROPOSE le plan (a faire a la main) ; il n'execute que si lgRepAuto=1 (defaut OFF) */
+      const todo=[]; plan.forEach(p=>{ if(p.from!==p.to) todo.push(NM[p.from]+' cede '+pad(p.n)+' a '+NM[p.to]); });
+      for(const p of PRIO) teamNums(k,p).forEach(n=>{ if(n>=1&&n<=6&&!keep.has(n)) todo.push(NM[p]+' annule '+pad(n)+' (en trop)'); });
+      ntfy('plan propose '+k,'Seance '+k+' : '+desc+'\nA faire : '+(todo.join(' · ')||'rien (chacun garde)'),'e=repplan d='+k,todo.length?4:2);
+      if(LS.getItem('lgRepAuto')!=='1'){ L('repartition '+k+' : plan propose, execution auto desactivee (lgRepAuto)'); }
+      else {
       /* 1) transferts : arme le receveur, puis le detenteur libere */
       for(const pl of plan){ if(pl.from===pl.to||W.stopped) continue;
         ntfy('transfert '+NM[pl.to],'Seance '+k+' : Creneau '+pad(pl.n)+' -> '+NM[pl.to]+'.','e=xfer d='+k+' n='+pl.n+' to='+pl.to,3);
@@ -398,7 +404,8 @@ if(IS_OBS){
         await sleep(8000); }
       /* 2) surplus (tenu hors plan) -> annulation par le detenteur (tg=detenteur) */
       for(const p of PRIO) teamNums(k,p).forEach(n=>{ if(n>=1&&n<=6&&!keep.has(n)) ntfy('annuler surplus','Seance '+k+' : '+NM[p]+' annule '+pad(n)+' (en trop).','e=drop d='+k+' n='+n+' tg='+p,3); });
-      await sleep(6000); ntfy('report','Seance '+k,'e=report d='+k,1); await sleep(6000);
+      }   /* fin execution auto */
+      await sleep(6000); reqReport(k); await sleep(6000);
       const fin=PRIO.map(p=>NM[p]+' '+(teamNums(k,p).map(pad).join('/')||'rien')).join(' · ');
       L('repartition '+k+' terminee : '+fin); ntfy('repartition terminee','Seance '+k+' : '+fin,'e=rep3fin d='+k,3);
     }catch(e){ L('repartition err '+e.message); } W._repActive=false;
