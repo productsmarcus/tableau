@@ -379,8 +379,10 @@ if(IS_OBS){
       for(const h of HRS(k)){ const s7=slot7(all[h]); st.slots[h]=s7;
         const sig=JSON.stringify([!!s7.present,!!s7.bookable,!!s7.tooEarly,!!s7.tooLate,!!s7.bookOffline,s7.free||[]]);
         if(st.sig[h]!==undefined&&st.sig[h]!==sig) W._moved=true; st.sig[h]=sig;
-        if(!s7.present) continue;
-        const free=new Set(s7.free||[]); const prev=st.pf[h]; st.av[h]=st.av[h]||{};
+        /* 12/12 : un horaire COMPLET disparait de la reponse Wix -> compte comme 0 libre (sinon le dernier numero pris n'etait jamais un mouvement).
+           Garde-fou lecture ratee : l'absence doit etre vue sur 2 lectures de suite avant de conclure. */
+        st.abs=st.abs||{}; if(!s7.present){ st.abs[h]=(st.abs[h]||0)+1; if(st.abs[h]<2) continue; } else st.abs[h]=0;
+        const free=new Set(s7.present?(s7.free||[]):[]); const prev=st.pf[h]; st.av[h]=st.av[h]||{};
         if(prev){ for(let n=1;n<=12;n++){ const was=prev.has(n), is=free.has(n);
           if(was&&!is){ pushMov(now,k,h,n,'pris'); st.act.pris++; }
           else if(!was&&is&&st.av[h][n]){ pushMov(now,k,h,n,'lib'); st.act.lib++; } } }
