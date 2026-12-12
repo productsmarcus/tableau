@@ -89,7 +89,7 @@ function applySnap(snap){
     days.push({d,s:mh,x,v});
   });
   prev=cur; cur={t:snap.t,by:"obs1",days}; places=pl; acts=ac;
-  MV=(snap.mv||[]).map(e=>({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}));
+  MV=(snap.mv||[]).map(e=>Array.isArray(e)?({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}):({t:e.t,d:e.d,h:e.h,k:(e.c==='lib'?'lib':'pri'),n:e.n}));   /* obs1 envoie des objets {t,d,h,n,c:'pris'|'lib'} (12/12 : l'ancien format tableau laissait la liste vide) */
   snapAt=Date.now();
 }
 const recentMv=(d,h,n)=>{ const now=Date.now(); for(const m of MV){ if(now-m.t>REC) continue; if(m.d===d&&m.h===h&&m.n===n) return m.k; } return null; };
