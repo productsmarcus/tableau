@@ -67,6 +67,8 @@ const HRS=d=>{const b=mainH(d)==="10:00"?10:14; return [0,15,30,45].map(m=>pad(b
 /* heure de sortie d'une séance = J-7 à 13:59 (09:59 le samedi) */
 const openMs=d=>{ const [hh,mm]=mainH(d).split(":").map(Number); const dt=new Date(d+"T00:00:00"); dt.setDate(dt.getDate()-7); dt.setHours(hh,mm-1,0,0); return dt.getTime(); };
 let cur=null, prev=null, places={}, acts={}, MV=[], MVF=null, es=null, snapAt=0;
+/* 12/12 : historique des mouvements cumule dans ce navigateur (200 derniers, plus recent en haut) ; obs1 n'envoie que les plus recents */
+try{ MV=JSON.parse(localStorage.getItem('lgDispoMv')||'[]')||[]; }catch(e){ MV=[]; }
 
 /* instantané compact d'obs1 -> structures de rendu */
 function applySnap(snap){
@@ -89,7 +91,9 @@ function applySnap(snap){
     days.push({d,s:mh,x,v});
   });
   prev=cur; cur={t:snap.t,by:"obs1",days}; places=pl; acts=ac;
-  MV=(snap.mv||[]).map(e=>Array.isArray(e)?({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}):({t:e.t,d:e.d,h:e.h,k:(e.c==='lib'?'lib':'pri'),n:e.n}));   /* obs1 envoie des objets {t,d,h,n,c:'pris'|'lib'} (12/12 : l'ancien format tableau laissait la liste vide) */
+  { const inc=(snap.mv||[]).map(e=>Array.isArray(e)?({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}):({t:e.t,d:e.d,h:e.h,k:(e.c==='lib'?'lib':'pri'),n:e.n}));   /* obs1 envoie des objets {t,d,h,n,c:'pris'|'lib'} */
+    const seen=new Set(MV.map(m=>m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k)); inc.forEach(m=>{ const key=m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k; if(m.t&&!seen.has(key)){ seen.add(key); MV.push(m); } });
+    MV.sort((a,b)=>b.t-a.t); if(MV.length>200) MV.length=200; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} }
   snapAt=Date.now();
 }
 const recentMv=(d,h,n)=>{ const now=Date.now(); for(const m of MV){ if(now-m.t>REC) continue; if(m.d===d&&m.h===h&&m.n===n) return m.k; } return null; };

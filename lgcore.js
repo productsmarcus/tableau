@@ -440,7 +440,7 @@ if(IS_OBS){
         o.g[h]=g; if((x.free||[]).length) o.s[h]=x.free; if(x.cap!=null) o.c[h]=x.cap;
         let ev=0, av=(st.av&&st.av[h])||{}; for(const n in av) ev|=1<<(+n-1); if(ev) o.v[h]=ev; });
       d[k]=o; });
-    const snap={t:Date.now(),d,mv:(W.mov||[]).slice(0,150)};
+    const snap={t:Date.now(),d,mv:(W.mov||[]).slice(0,25)};   /* 25 plus recents (message ntfy < 4 Ko) ; la page cumule les 200 derniers */
     const h={'Content-Type':'application/json'}; const tk=LS.getItem('lgNtfyTok'); if(tk) h.Authorization='Bearer '+tk.trim();
     fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'obs1 snapshot',message:'#lgsnap '+JSON.stringify(snap),priority:1,tags:['lgsnap']})}).catch(()=>{});
   }catch(e){} }
