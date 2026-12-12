@@ -366,11 +366,18 @@ if(IS_OBS){
   W.mov=W.mov||[];
   const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; };
   /* surveillance : lit la dispo des 4 horaires, suit les 01-05 vus, detecte le TOP (14:00 bookable) -> e=sortie (1x/date) */
-  async function scan(dates){ const a=await slots(dates[0],dates[dates.length-1]); if(a.st!==200) return; learnIds(a); const now=Date.now();
+  async function scan(dates){ const a=await slots(dates[0],dates[dates.length-1]); if(a.st!==200) return; ingest(a,dates); }
+  /* ingest : traite une lecture (boucle 20 s OU lecture sentinelle ~1/s). Tout changement d'un horaire
+     (numeros libres, presence, statut) -> W._moved -> instantane publie tout de suite (12/12 : avant, une 1re apparition attendait le releve des 5 min) */
+  function ingest(a,dates){ learnIds(a); const now=Date.now();
     for(const k of dates){ const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}});
       st.slots=st.slots||{}; st.pf=st.pf||{}; st.av=st.av||{}; st.act=st.act||{lib:0,pris:0};
       const all=allSlotsOf(a,k);
-      for(const h of HRS(k)){ const s7=slot7(all[h]); st.slots[h]=s7; if(!s7.present) continue;
+      st.sig=st.sig||{};
+      for(const h of HRS(k)){ const s7=slot7(all[h]); st.slots[h]=s7;
+        const sig=JSON.stringify([!!s7.present,!!s7.bookable,!!s7.tooEarly,!!s7.tooLate,!!s7.bookOffline,s7.free||[]]);
+        if(st.sig[h]!==undefined&&st.sig[h]!==sig) W._moved=true; st.sig[h]=sig;
+        if(!s7.present) continue;
         const free=new Set(s7.free||[]); const prev=st.pf[h]; st.av[h]=st.av[h]||{};
         if(prev){ for(let n=1;n<=12;n++){ const was=prev.has(n), is=free.has(n);
           if(was&&!is){ pushMov(now,k,h,n,'pris'); st.act.pris++; }
@@ -419,7 +426,7 @@ if(IS_OBS){
      d[date]={N,L,T holdings ; s:{h:[libres]} ; g:{h:drapeaux} ; c:{h:cap} ; v:{h:bitmask deja-vu-libre} ; a:[lib,pris]}
      g drapeaux bits: 1 present, 2 bookable, 4 tooEarly, 8 tooLate, 16 bookOffline
      mv: [[t,date,h,n,'p'|'l']] (plus recent d'abord)  */
-  function snapshot(){ try{ const d={};
+  function snapshot(){ try{ W._lastSnap=Date.now(); const d={};
     /* fenetre glissante : une seance reste affichee tant qu'on peut agir dessus = jusqu'a 2h avant son heure ;
        a ce moment-la elle sort et la suivante (ex: la seance qui ouvre le jour meme) entre. 4 a l'ecran. */
     const keys=Object.keys(S).filter(k=>seanceTs(k)>Date.now()+7200000).sort().slice(0,4);
@@ -462,7 +469,7 @@ if(IS_OBS){
   }catch(e){} }
   W.startObs=function(){ L('obs1 '+VER+' pret ('+(DRY()?'a blanc':'reel')+')');
     const DATES=()=>{ const t0=new Date(), ds=[]; for(let i=0;i<16;i++){ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); } return ds; };   /* 16 j (aligne sur les tireurs) : obs1 suit les 2 memes dates surveillees, sans trou */
-    (async()=>{ let lastSnap=0, lastRep=0; while(!W.stopped){ try{
+    (async()=>{ let lastRep=0; while(!W.stopped){ try{
       const ds=DATES(); if(ds.length) await scan(ds); const now=Date.now();
       checkStatus(ds);   /* ALERTE si le statut d'une des 2 dates surveillees a change */
       for(const k of ds){ const st=S[k]; if(!st||!st.topSent||st.repDone) continue;
@@ -472,7 +479,7 @@ if(IS_OBS){
       /* PLACES ACTUELLES : hors course, demande periodiquement aux tireurs de relire (e=report -> ils diffusent e=mine) */
       if(!hot && now-lastRep>900000){ lastRep=now; ds.filter(k=>seanceTs(k)>now+7200000).slice(0,4).forEach(k=>reqReport(k)); }   /* releve des places : 15 min hors course */
       const moved=W._moved; W._moved=false;   /* mouvement detecte -> publication immediate (temps reel) */
-      if(moved || now-lastSnap>(hot?3000:300000)){ lastSnap=now; snapshot(); }
+      if(moved || now-(W._lastSnap||0)>(hot?3000:300000)){ snapshot(); }
       await sleep(hot?2000:20000);
     }catch(e){ L('obs err '+e.message); await sleep(5000); } } })();
     /* SENTINELLE temps reel : lit en continu les dates surveillees, detecte le TOP (14:00 bookable) ->
@@ -481,11 +488,14 @@ if(IS_OBS){
       const w=watchedDates(DATES()); const nw0=Date.now();
       bk=w.some(k=>!(S[k]&&S[k].topSent) && nw0>=openMsOf(k)-240000)?80:300;   /* 300ms au calme, 80ms des 4 min avant le top jusqu'a la sortie */
       bar('SENTINELLE '+(w.length?w.map(k=>k.slice(8)).join(' + '):'aucune date surveillee'));   /* controle visuel : dates surveillees affichees en continu */
-      if(w.length){ const a=await slots(w[0],w[w.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
+      /* 12/12 : la lecture couvre aussi les seances affichees sur le tableau (4 prochaines) -> chaque mouvement publie en ~1-2 s */
+      const brd=DATES().filter(k=>seanceTs(k)>nw0+7200000).slice(0,4); const rd=[...new Set([...w,...brd])].sort();
+      if(rd.length){ const a=await slots(rd[0],rd[rd.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
           if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
-        checkStatus(w); } }
+        ingest(a,rd); checkStatus(w);
+        if(W._moved&&Date.now()-(W._lastSnap||0)>=2000){ W._moved=false; snapshot(); } } }   /* mouvement -> tableau a jour (au plus 1 envoi / 2 s) */
     }catch(e){} await sleep(bk); } })();
   };
 }
