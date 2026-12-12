@@ -306,7 +306,7 @@ if(!IS_OBS){
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
-    const SENT=/^nat1$/.test(ROLE)||LS.getItem('lgSentinel')==='1';   /* nat1 = sentinelle temps reel (lecture continue) ; configurable via lgSentinel=1 */
+    const SENT=/^(nat1|nat2|lal1)$/.test(ROLE)||LS.getItem('lgSentinel')==='1';   /* nat1, nat2, lal1 = sentinelles temps reel (lecture continue), + obs1 ; configurable via lgSentinel=1 */
     (async()=>{ while(!W.stopped){ try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
       const {act,a}=await watchSet();
