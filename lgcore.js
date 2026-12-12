@@ -348,9 +348,11 @@ if(IS_OBS){
   W.obx={team,S}; W._armed={}; W._repActive=false;
   const teamNums=(k,p)=>[...((team[k]&&team[k][p])||[])];
   const ensure=k=>{ team[k]=team[k]||{N:new Set(),L:new Set(),T:new Set()}; return team[k]; };
-  const setTeam=(k,p,arr)=>{ ensure(k)[p]=new Set(arr.filter(x=>x>=1&&x<=6)); };
-  const addTeam=(k,p,n)=>{ ensure(k)[p].add(+n); };
-  const delTeam=(k,p,n)=>{ if(team[k]&&team[k][p]) team[k][p].delete(+n); };
+  /* 12/12 : tout changement des places de l'equipe -> W._moved -> tableau mis a jour tout de suite (avant : jusqu'a 5 min apres un rechargement d'obs1) */
+  const _tk=(k,p)=>[...((team[k]&&team[k][p])||[])].sort().join('.');
+  const setTeam=(k,p,arr)=>{ const b=_tk(k,p); ensure(k)[p]=new Set(arr.filter(x=>x>=1&&x<=6)); if(_tk(k,p)!==b) W._moved=true; };
+  const addTeam=(k,p,n)=>{ const b=_tk(k,p); ensure(k)[p].add(+n); if(_tk(k,p)!==b) W._moved=true; };
+  const delTeam=(k,p,n)=>{ if(team[k]&&team[k][p]&&team[k][p].delete(+n)) W._moved=true; };
   /* holdings de l'equipe + "arme" pour le transfert */
   W.onMsg=function(g){ try{
     if(!g.d||!/^\d{4}-\d\d-\d\d$/.test(g.d)) return;
