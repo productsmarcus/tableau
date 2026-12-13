@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.6.4
+// @version      1.7.0
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.6.4', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.0', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -78,6 +78,7 @@ const mainH=k=>new Date(k+'T12:00:00').getDay()===6?'10:00':'14:00';
 G.pub={};                                            /* derniere liste publiee par date */
 async function publierPlaces(){ try{
   if(G.stopped||!G.acctOk||!G.cid) return;
+  if(G.holdPub&&Date.now()<G.holdPub) return;   /* 1.7 : pas de publication pendant le tir de la flotte apres une liberation auto (voir AUTO-LIB) */
   const today=ymd(new Date());
   const r=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(today+'T00:00:00').toISOString()},status:{'$in':['CONFIRMED','PENDING']}},paging:{limit:100}}});
   if(r.st!==200) return;
@@ -144,6 +145,7 @@ function prendre(date,time,nums,mode,durMin){
         let a; try{ a=await slots(date); }catch(e){ a={st:0}; }
         if(a.st===200){ learnIds(a);
           const s=((a.j&&a.j.timeSlots)||[]).find(x=>String(x.localStartDate).startsWith(date+'T'+time));
+          try{ autoSee(date,time,s); }catch(e){}   /* 1.7 : la veille note l'ouverture et la sortie des 1 a 4 (aucune lecture en plus) */
           for(const n of job.pending.slice()){            /* parcourt les creneaux encore a prendre */
             if(job.stop) break;
             const fi=freeInfo(s,n);
@@ -187,8 +189,7 @@ function forcer(date,time,n,sec){
   if(G.jobs[id]){ status('tir forcé déjà en cours : '+ddmm(date)+' '+time+' c'+n); return; }
   if(!RID[n]){ status('⚠️ id du créneau '+n+' inconnu : impossible de tirer à l\'aveugle (laisser une veille le voir libre une fois)'); return; }
   G.last429=0; const job={stop:false,date,time,nums:[n],label:'🔥 '+ddmm(date)+' '+time+' c'+n}; G.jobs[id]=job; refreshJobs();
-  gntfy('TIR FORCÉ lancé · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · '+sec+' s · annule maintenant côté détenteur',4);
-  status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' pendant '+sec+' s : annule maintenant !');
+  status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' : 1er essai (contrôle du quota)…');
   (async()=>{ const end=Date.now()+sec*1000; let k=0, why='fin des '+sec+' s';
     try{ while(!job.stop && !G.stopped && Date.now()<end){ k++; const t0=Date.now();
         let won=false; try{ won=await grab(date,time,n,RID[n]); }catch(e){}
@@ -196,7 +197,10 @@ function forcer(date,time,n,sec){
           for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
           gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s · '+(G.lastSteps||''),4);
           status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; publierPlaces(); break; }
-        if(G.last429){ G.last429=0; why='429 (quota) après '+k+' essais'; break; }
+        if(G.last429){ G.last429=0; why=k===1?'429 au 1er essai : quota atteint, tir NON lancé, n\'annule pas':'429 (quota) après '+k+' essais'; break; }
+        if(k===1){   /* 1.7 : "lancé" n'est annoncé qu'apres un 1er essai SANS 429 = le quota accepte encore des creations */
+          gntfy('TIR FORCÉ lancé · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · '+sec+' s · quota OK au 1er essai · annule maintenant côté détenteur',4);
+          status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' pendant '+sec+' s : annule maintenant !'); }
         await sleep(Math.max(0,FORCE_MS-(Date.now()-t0))); }
       if(job.stop) why='arrêté';
       if(why){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4); status('⏹ tir forcé sans prise c'+n+' : '+why); }
@@ -217,6 +221,95 @@ async function annuler(date,time,n){
     else { gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ÉCHEC ANNULATION ('+c.st+')',4); status('⚠️ échec annulation ('+c.st+') : à faire à la main'); }
   }catch(e){ status('erreur annuler : '+(e&&e.message)); }
 }
+
+
+/* ================= 1.7 : LIBERATION AUTOMATIQUE DES DOUBLONS (gesnat SEULEMENT) =================
+   Interrupteur : commande "autolib on" / "autolib off" / "autolib etat" (localStorage lgGesAutoLib, OFF par defaut).
+   Regle validee par Marc (13/12) : Nathalie garde son 1. SI ET SEULEMENT SI elle a le 1, son 2 en trop va a geslal
+   et son 3 en trop a gestho. Sans le 1 : rien d'automatique (repartition a la main).
+   Moment : 1 min apres que la veille a vu sortir les numeros 1, 2, 3 et 4 (pris ou non ensuite), ou 4 min apres
+   l'ouverture si l'un d'eux n'est jamais vu. L'ouverture doit avoir ete VUE en direct par la veille (seance vue
+   "trop tot" puis ouverte) : une veille lancee apres l'ouverture ne declenche rien. Une seule fois par date.
+   Il faut donc une veille gesnat sur la seance (prendre ... 1) : c'est elle qui lit, aucune lecture en plus.
+   Transfert d'un numero (1re version, sans forcer) : on verifie sur ges_creneaux que le gardien a une veille "prendre"
+   ACTIVE sur ce numero -> relecture de mes places -> annulation ; la veille classique du gardien le reprend.
+   Pas de veille active, ou relecture qui ne colle pas = PAS d'annulation (doublon garde, a faire a la main).
+   Journal : "AUTO-LIB" sur ges_creneaux. */
+const AUTO_KEY='lgGesAutoLib', AUTO_ST='lgGesAuto';
+const GARDIEN={2:'lal',3:'tho'};                      /* numero en trop -> profil gardien qui le reprend */
+const autoOn=()=>TAG==='nat'&&LS.getItem(AUTO_KEY)==='1';
+function aAll(){ try{ return JSON.parse(LS.getItem(AUTO_ST)||'{}'); }catch(e){ return {}; } }
+function aSave(o){ try{ const td=ymd(new Date()); for(const d in o){ if(d<td) delete o[d]; } LS.setItem(AUTO_ST,JSON.stringify(o)); }catch(e){} }
+/* appele par la veille a chaque lecture : note "vue fermee", l'ouverture, puis la sortie des 1 a 4 */
+function autoSee(date,time,s){ if(!autoOn()||time!==mainH(date)||!s) return;
+  const o=aAll(); const st=o[date]||(o[date]={}); if(st.done) return;
+  const v=s.bookingPolicyViolations||{}; const now=Date.now(); let ch=0;
+  if(!(s.bookable===true&&!v.tooEarlyToBook)){ if(v.tooEarlyToBook&&!st.pre&&!st.openAt){ st.pre=now; ch=1; } }
+  else {
+    if(!st.openAt){ if(!st.pre) return;              /* ouverture pas vue en direct : on ne fait rien */
+      st.openAt=now; ch=1; gntfy('AUTO-LIB · '+ddmm(date)+' '+time+' · ouverture vue · libération des doublons 1 min après la sortie des 1 à 4 (4 min au plus)',2); }
+    st.seen=st.seen||{};
+    for(let n=1;n<=4;n++){ if(!st.seen[n]&&freeInfo(s,n).free){ st.seen[n]=now; ch=1; } }
+    if(!st.allAt&&[1,2,3,4].every(n=>st.seen[n])){ st.allAt=now; ch=1; }
+  }
+  if(ch) aSave(o); }
+/* toutes les 5 s : une date dont le moment est venu -> liberation (une seule fois, notee AVANT d'agir) */
+function autoTick(){ if(!autoOn()||G.stopped||!G.acctOk) return; const o=aAll(), now=Date.now();
+  for(const d in o){ const st=o[d]; if(st.done||!st.openAt) continue;
+    const gate=st.allAt?st.allAt+60000:st.openAt+240000; if(now<gate) continue;
+    st.done=now; aSave(o); autoRun(d,mainH(d),st.openAt); } }
+/* mes places (numeros) sur une seance, relues a l'instant ; null si la lecture echoue */
+async function placesAt(date,time){ if(!G.cid) return null;
+  const r=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(date+'T00:00:00').toISOString()},status:{'$in':['CONFIRMED','PENDING']}},paging:{limit:100}}});
+  if(r.st!==200) return null;
+  return ((r.j&&r.j.bookings)||[]).filter(x=>(x.contactDetails||{}).contactId===G.cid
+      && new Date(x.bookedEntity.slot.startDate).toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).slice(0,16)===date+' '+time)
+    .map(x=>+String(x.bookedEntity.slot.resource.name).replace(/\D/g,'')).sort((a,b)=>a-b); }
+/* attend sur ges_creneaux un message contenant l'un des motifs ; renvoie l'indice du motif + 1, ou 0 apres ms */
+async function waitMsg(since,pats,ms){ const end=Date.now()+ms;
+  while(Date.now()<end&&!G.stopped){
+    try{ const r=await fetch('https://ntfy.sh/'+TOPIC+'/json?poll=1&since='+since,{headers:ntfyH()||{},cache:'no-store'});
+      if(r.ok){ for(const line of (await r.text()).split('\n')){ if(!line.trim()) continue; let m; try{ m=JSON.parse(line); }catch(e){ continue; }
+        const t=String(m.message||''); const i=pats.findIndex(p=>t.indexOf(p)>=0); if(i>=0) return i+1; } } }catch(e){}
+    await sleep(1000); }
+  return 0; }
+/* le gardien a-t-il une veille ACTIVE sur ce numero ? Preuve lue sur ges_creneaux (65 dernieres min) :
+   son message "surveillance prendre · g · JJ/MM HH:MM · creneau(x) ..." (depart ou rappel horaire, toutes les 60 min)
+   contenant ce numero, sans "ARRÊTÉE" ni "EXPIRÉE" de sa part sur cette seance apres. */
+async function veilleActive(g,dm,n){
+  try{ const r=await fetch('https://ntfy.sh/'+TOPIC+'/json?poll=1&since=65m',{headers:ntfyH()||{},cache:'no-store'}); if(!r.ok) return false;
+    let on=false;
+    for(const line of (await r.text()).split('\n')){ if(!line.trim()) continue; let m; try{ m=JSON.parse(line); }catch(e){ continue; }
+      const t=String(m.message||'');
+      if(t.indexOf('surveillance prendre · '+g+' · '+dm+' · ')===0){ const nums=(t.split(' · ')[3]||'').replace(/\(.*$/,'').match(/\d+/g)||[]; on=nums.map(Number).includes(n); }
+      else if(t.indexOf(dm)>=0&&t.indexOf(' · '+g+' · ')>=0&&/ARRÊTÉE|EXPIRÉE/.test(t)) on=false; }
+    return on; }catch(e){ return false; } }
+async function autoXfer(date,time,n,L){ const g=GARDIEN[n], dm=ddmm(date)+' '+time, since=Math.floor(Date.now()/1000)-2;
+  if(!(await veilleActive(g,dm,n))){ gntfy(L+'créneau '+n+' : aucune veille active de ges'+g+' sur ce numéro → PAS d\'annulation, doublon gardé (à faire à la main)',4); return; }
+  const ns=await placesAt(date,time);                /* relecture juste avant d'annuler */
+  if(!ns||!ns.includes(1)||!ns.includes(n)){ gntfy(L+'créneau '+n+' : relecture avant annulation '+(ns?'(places '+(ns.join(', ')||'aucune')+')':'impossible')+' → PAS d\'annulation',4); return; }
+  gntfy(L+'créneau '+n+' : veille de ges'+g+' active → annulation',3);
+  await annuler(date,time,n);
+  const res=await waitMsg(since,['PRIS · '+dm+' · créneau '+n+' · '+g],60000);
+  gntfy(L+'créneau '+n+' : '+(res?'repris par ges'+g+' ✅':'pas repris par ges'+g+' en 60 s ⚠️ (sa veille continue)'),4); }
+async function autoRun(date,time,openAt){ const L='AUTO-LIB · '+ddmm(date)+' '+time+' · ';
+  G.holdPub=Math.max(G.holdPub||0,openAt+200000);   /* mes places ne sont pas publiees avant la fin du tir de la flotte (3 min) :
+     sinon les tireurs lal croiraient le numero libere et pourraient tirer dessus pour Lalia (deduction du code lgcore, non testee) */
+  setTimeout(publierPlaces,Math.max(0,G.holdPub-Date.now())+2000);
+  try{
+    const ns=await placesAt(date,time);
+    if(!ns){ gntfy(L+'lecture de mes places impossible → rien fait, à faire à la main',4); return; }
+    if(!ns.includes(1)){ gntfy(L+'Nathalie n\'a pas le 1 (places : '+(ns.join(', ')||'aucune')+') → rien en automatique, répartition à la main',4); return; }
+    const extra=ns.filter(n=>GARDIEN[n]);
+    if(!extra.length){ gntfy(L+'places '+ns.join(', ')+' → aucun doublon à libérer',3); return; }
+    gntfy(L+'places '+ns.join(', ')+' → garde le 1, libère '+extra.join(' puis '),4);
+    for(const n of extra){ if(!autoOn()||G.stopped){ gntfy(L+'interrompu (autolib coupé)',4); return; } await autoXfer(date,time,n,L); }
+  }catch(e){ gntfy(L+'erreur '+(e&&e.message)+' → à vérifier à la main',4); } }
+function autoCmd(arg){
+  if(TAG!=='nat'){ status('autolib : réservé à gesnat'); return; }
+  if(arg==='on'){ LS.setItem(AUTO_KEY,'1'); gntfy('AUTO-LIB activée · '+TAG+' · garde le 1, libère 2 → geslal et 3 → gestho (veille du gardien requise), seulement si Nathalie a le 1',3); status('libération auto : ACTIVÉE (il faut une veille « prendre … 1 » sur la séance)'); }
+  else if(arg==='off'){ LS.setItem(AUTO_KEY,'0'); gntfy('AUTO-LIB désactivée · '+TAG,3); status('libération auto : désactivée'); }
+  else { const o=aAll(); status('libération auto : '+(autoOn()?'ACTIVÉE':'désactivée')+' · '+(Object.keys(o).map(d=>ddmm(d)+(o[d].done?' faite':o[d].openAt?' ouverte':o[d].pre?' attendue':'')).join(' · ')||'aucune séance suivie')); } }
 
 /* ================= parsing des commandes ================= */
 function parseDate(s){ if(!s) return null; const m=s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/); if(!m) return null;
@@ -249,6 +342,7 @@ function parseCmd(line){
 
 function exec(line){ if(!line||!line.trim()) return;
   if(!TPL){ status('⚠️ modèle (lgTpl) manquant : copie-le depuis le profil '+ (TAG||'nat/lal/tho') +' correspondant.'); return; }
+  const al=line.trim().toLowerCase().match(/^autolib(?:\s+(on|off|etat|état))?$/); if(al){ autoCmd(al[1]||'etat'); return; }   /* 1.7 */
   const c=parseCmd(line); if(c.err){ status(c.err); return; }
   if(c.act==='annuler'||c.act==='stop'){
     /* 1) arrete toute surveillance active qui recouvre un de ces creneaux a cette date/heure */
@@ -375,7 +469,8 @@ function boot(){ ui();
     const tplCid = TPL.create && TPL.create.createBookingsInfo[0].booking.contactDetails.contactId;
     if(tplCid && G.cid && G.cid!==tplCid) status('⚠️ compte connecté ≠ modèle ('+PNAME+'). Reconnecte le bon compte avant d\'agir.');
     else { G.acctOk=true; status('prêt · compte '+PNAME+' · tape une commande'); vResume();
-      publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS)); }   /* 1.6.3 : places -> tableau */
+      publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS));
+      if(TAG==='nat') G.timers.push(setInterval(autoTick,5000)); }   /* 1.7 : liberation auto des doublons (OFF par defaut) */   /* 1.6.3 : places -> tableau */
   }catch(e){ status('init : '+(e&&e.message)); } })();
   try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
   try{ listenCmds(); }catch(e){}                                              /* 1.6 : ecoute temps reel ntfy */
