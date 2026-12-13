@@ -399,11 +399,15 @@ if(IS_OBS){
            Garde-fou lecture ratee : l'absence doit etre vue sur 2 lectures de suite avant de conclure. */
         st.abs=st.abs||{}; if(!s7.present){ st.abs[h]=(st.abs[h]||0)+1; if(st.abs[h]<2) continue; } else st.abs[h]=0;
         const free=new Set(s7.present?(s7.free||[]):[]); const prev=st.pf[h]; st.av[h]=st.av[h]||{};
+        /* 13/12 : une liberation compte des que l'horaire etait deja SORTI a la lecture precedente (present sans tooEarly, ou absent = complet).
+           Avant : il fallait avoir deja vu CE numero libre depuis le chargement d'obs1 -> un numero pris depuis le F5 puis libere n'etait jamais note.
+           A l'ouverture (lecture precedente tooEarly) les 12 numeros qui apparaissent ne sont toujours pas des liberations. */
+        st.rl=st.rl||{}; const relPrev=!!st.rl[h];
         if(prev){ for(let n=1;n<=12;n++){ const was=prev.has(n), is=free.has(n);
           if(was&&!is){ pushMov(now,k,h,n,'pris'); st.act.pris++; }
-          else if(!was&&is&&st.av[h][n]){ pushMov(now,k,h,n,'lib'); st.act.lib++; } } }
+          else if(!was&&is&&(relPrev||st.av[h][n])){ pushMov(now,k,h,n,'lib'); st.act.lib++; } } }
         free.forEach(n=>{ if(!st.av[h][n]) st.av[h][n]=now; });
-        st.pf[h]=free;
+        st.pf[h]=free; st.rl[h]=s7.present?!s7.tooEarly:true;
       }
       const s7=st.slots[mainH(k)]||{present:false}; st.s7=s7;
       if(s7.present&&s7.free) s7.free.forEach(n=>{ if(n>=1&&n<=5&&!st.seen[n]) st.seen[n]=now; });
@@ -451,7 +455,7 @@ if(IS_OBS){
        a ce moment-la elle sort et la suivante (ex: la seance qui ouvre le jour meme) entre. 4 a l'ecran. */
     const keys=Object.keys(S).filter(k=>seanceTs(k)>Date.now()+7200000).sort().slice(0,4);
     keys.forEach(k=>{ const st=S[k]; if(!st) return;
-      const o={N:teamNums(k,'N'),L:teamNums(k,'L'),T:teamNums(k,'T'),s:{},g:{},c:{},v:{},a:[st.act?st.act.lib:0,st.act?st.act.pris:0]};
+      const o={N:teamNums(k,'N'),L:teamNums(k,'L'),T:teamNums(k,'T'),s:{},g:{},c:{},v:{},a:(()=>{ let l=0,p=0; (W.mov||[]).forEach(m=>{ if(m.d===k){ if(m.c==='lib') l++; else p++; } }); return [l,p]; })()};   /* 13/12 : compte depuis la liste gardee (lgMov), plus remis a 0 par un F5 */
       HRS(k).forEach(h=>{ const x=(st.slots&&st.slots[h])||{present:false};
         const g=(x.present?1:0)|(x.bookable?2:0)|(x.tooEarly?4:0)|(x.tooLate?8:0)|(x.bookOffline?16:0);
         if(!g) return;   /* horaire pas encore sorti : rien a emettre, la page le marque par defaut */
