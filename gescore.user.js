@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.6
+// @version      1.6.1
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.6', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.6.1', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -256,7 +256,7 @@ function refreshJobs(){ try{ const el=document.getElementById('lgGesJobs'); if(!
 function ui(){ if(document.getElementById('lgGesBox')) return;
   const box=document.createElement('div'); box.id='lgGesBox';
   box.style.cssText='position:fixed;right:10px;bottom:46px;z-index:2147483647;background:#1b4332;color:#fff;font:13px system-ui;padding:10px;border-radius:8px;width:340px;box-shadow:0 3px 12px rgba(0,0,0,.45)';
-  box.innerHTML='<div style="font-weight:700;margin-bottom:6px">🌾 Gestion créneaux · '+(TPL?PNAME:'⚠️ lgTpl manquant')+'</div>'
+  box.innerHTML='<div style="font-weight:700;margin-bottom:6px">🌾 Gestion créneaux · '+(TPL?PNAME:'⚠️ lgTpl manquant')+' <span style="font-weight:400;opacity:.7">'+G.ver+(window.__lgGesLoad?' · '+window.__lgGesLoad:'')+'</span></div>'
     +'<input id="lgGesIn" placeholder="prendre 17/12 14:00 5 240  ·  1,2,3 (ou)  ·  1+2+3 (et)  ·  annuler 17/12 14:00 5" style="width:100%;box-sizing:border-box;padding:6px;border-radius:4px;border:none;margin-bottom:5px;font:13px system-ui">'
     +'<button id="lgGesRun" style="width:100%;padding:7px;border:none;border-radius:4px;background:#2d6a4f;color:#fff;font-weight:700;cursor:pointer">Lancer</button>'
     +'<div id="lgGesStatus" style="margin-top:7px;font-size:12px;opacity:.95;min-height:16px"></div>'
