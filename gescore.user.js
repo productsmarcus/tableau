@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.6.1
+// @version      1.6.2
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.6.1', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.6.2', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -308,6 +308,10 @@ G.pollCmds=pollCmds;
    Token lu dans localStorage au moment de l'appel, jamais affiche ni journalise.
    Securite : on n'ecoute QUE si le sujet est reserve sur le compte ntfy du token
    avec acces "deny-all" pour les anonymes ; sinon ntfy est ignore (GitHub seul). */
+function ntfyInfo(){ try{ const el=document.getElementById('lgGesJobs'); if(!el) return; let i=document.getElementById('lgGesNtfy');
+  if(!i){ i=document.createElement('div'); i.id='lgGesNtfy'; i.style.cssText='font-size:11px;opacity:.75;margin-top:3px'; el.parentNode.appendChild(i); }
+  const hm=t=>t?new Date(t).toLocaleTimeString('fr-FR'):'-';
+  i.textContent='ntfy : connecté '+hm(G.ntfyUp)+' · reconnexions '+(G.ntfyRec||0)+(G.ntfyDown?' (dernière coupure '+hm(G.ntfyDown)+')':''); }catch(e){} }
 function ntfyH(){ const k=LS.getItem('lgNtfyTok'); return k?{Authorization:'Bearer '+k.trim()}:null; }
 async function cmdTopicSafe(){ const h=ntfyH(); if(!h) return false;
   try{ const r=await fetch('https://ntfy.sh/v1/account',{headers:h,cache:'no-store'}); if(!r.ok) return false;
@@ -317,14 +321,15 @@ function ntfyCmd(m){ const ts=(m.time||0)*1000; let t=String(m.message||'').trim
   const k=t.indexOf(' '); return {id:'n'+m.id,profile:t.slice(0,k).toLowerCase(),cmd:t.slice(k+1),ts}; }
 async function listenCmds(){
   if(!(await cmdTopicSafe())){ G.ntfyCmd='off'; status('ℹ️ commandes ntfy inactives (sujet '+CMD_TOPIC+' non réservé ou token absent) · GitHub seul'); return; }
-  G.ntfyCmd='on';
+  G.ntfyCmd='on'; G.ntfyRec=0; let fails=0;
+  gntfy('gescore prêt · '+TAG+' · '+G.ver+' · commandes ntfy actives',2);   /* 1.6.2 : preuve de vie au demarrage */
   if(!LS.getItem('lgGesNtfyLast')) LS.setItem('lgGesNtfyLast',String(Math.floor(Date.now()/1000)));  /* amorcage : rien d'anterieur a l'installation */
   while(!G.stopped){
     const ac=new AbortController(); let alive=Date.now();
     const wd=setInterval(()=>{ if(Date.now()-alive>100000) ac.abort(); },10000); G.timers.push(wd);  /* ntfy envoie un keepalive /45 s */
     try{ const h=ntfyH(); if(!h) break;
       const r=await fetch('https://ntfy.sh/'+CMD_TOPIC+'/json?since='+encodeURIComponent(LS.getItem('lgGesNtfyLast')),{headers:h,cache:'no-store',signal:ac.signal});
-      if(r.ok){ const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
+      if(r.ok){ fails=0; G.ntfyUp=Date.now(); ntfyInfo(); const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
         for(;;){ const {value,done}=await rd.read(); if(done||G.stopped) break; alive=Date.now();
           buf+=dec.decode(value,{stream:true}); let i;
           while((i=buf.indexOf('\n'))>=0){ const line=buf.slice(0,i); buf=buf.slice(i+1); if(!line.trim()) continue;
@@ -333,7 +338,9 @@ async function listenCmds(){
             LS.setItem('lgGesNtfyLast',m.id);              /* rattrapage apres F5 : on repart d'ici (cache ntfy 12 h) */
             runCmd(ntfyCmd(m),'ntfy'); } } }
     }catch(e){}
-    clearInterval(wd); if(!G.stopped) await sleep(3000);          /* coupure -> reconnexion, les messages manques sont rattrapes via since */
+    clearInterval(wd); G.ntfyRec++; G.ntfyDown=Date.now(); ntfyInfo();
+    /* 1.6.2 : 1re reconnexion IMMEDIATE (un sleep peut etre retarde jusqu'a ~1 min dans un onglet en arriere-plan) ; attente seulement si ca echoue encore */
+    if(!G.stopped && fails++>0) await sleep(Math.min(30000,3000*fails));
   } }
 
 /* ================= demarrage ================= */
