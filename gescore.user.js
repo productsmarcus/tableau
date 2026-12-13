@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.6.3
+// @version      1.6.4
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.6.3', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.6.4', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -98,11 +98,13 @@ async function grab(date,time,n,rid){
   const st=new Date(date+'T'+time+':00'), en=new Date(st.getTime()+15*60000);
   const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000';
   s.startDate=f(st); s.endDate=f(en); s.resource={id:rid,name:'Créneau '+pad(n)};
+  const t0=Date.now();
   const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb); if(c.st===429) G.last429=Date.now(); const it=c.j&&c.j.results&&c.j.results[0];
   if(!(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id)) return false;
-  const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id;
+  const t1=Date.now(); const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id;
   const kk=await P('/_api/cart-v2/v2/carts',kb); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId) return false;
-  const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId});
+  const t2=Date.now(); const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId});
+  const sx=x=>(x/1000).toFixed(2); G.lastSteps='création '+sx(t1-t0)+' · panier '+sx(t2-t1)+' · commande '+sx(Date.now()-t2)+' s';   /* 1.6.4 : detail du temps par etape */
   return od.st===200;
 }
 /* etiquette d'un jeu de creneaux : "5" / "1,2,3" (OU) / "1+2+3" (ET) */
@@ -150,7 +152,7 @@ function prendre(date,time,nums,mode,durMin){
               const won=await grab(date,time,n,fi.id);
               if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
-                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
+                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection) · '+(G.lastSteps||''),4);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
                 refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
@@ -192,7 +194,7 @@ function forcer(date,time,n,sec){
         let won=false; try{ won=await grab(date,time,n,RID[n]); }catch(e){}
         if(won){ const secs=((Date.now()-t0)/1000).toFixed(2);
           for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
-          gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s',4);
+          gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s · '+(G.lastSteps||''),4);
           status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; publierPlaces(); break; }
         if(G.last429){ G.last429=0; why='429 (quota) après '+k+' essais'; break; }
         await sleep(Math.max(0,FORCE_MS-(Date.now()-t0))); }
