@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.6.2
+// @version      1.6.3
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.6.2', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.6.3', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -68,6 +68,29 @@ function freeInfo(s,n){ if(!s) return {free:false,id:null}; const v=s.bookingPol
 /* ================= ntfy DEDIE (topic ges_creneaux, token lu en local) ================= */
 function gntfy(msg,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
   fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:TOPIC,title:'Gestion '+TAG,message:msg,priority:prio||3})}); }catch(e){} }
+
+/* ================= 1.6.3 : MES PLACES -> tableau (envoi a SENS UNIQUE) =================
+   Toutes les 4 min et apres chaque prise/annulation : lit les places du compte (seance principale de chaque date)
+   et les publie sur laressourcerie au format du moteur (#lg e=mine d=.. o=3 p=T), pour qu'obs1 et le tableau les voient.
+   N'attend aucune reponse et ne lit rien de la flotte : si la flotte est arretee, gescore fonctionne pareil. */
+const PL_MS=240000;                                  /* < 5 min : obs1 relit les 5 dernieres min de ntfy a chaque F5 */
+const mainH=k=>new Date(k+'T12:00:00').getDay()===6?'10:00':'14:00';
+G.pub={};                                            /* derniere liste publiee par date */
+async function publierPlaces(){ try{
+  if(G.stopped||!G.acctOk||!G.cid) return;
+  const today=ymd(new Date());
+  const r=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(today+'T00:00:00').toISOString()},status:{'$in':['CONFIRMED','PENDING']}},paging:{limit:100}}});
+  if(r.st!==200) return;
+  const by={};
+  ((r.j&&r.j.bookings)||[]).forEach(b=>{ if((b.contactDetails||{}).contactId!==G.cid) return;
+    const loc=new Date(b.bookedEntity.slot.startDate).toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).slice(0,16); const k=loc.slice(0,10);
+    if(loc.slice(11)!==mainH(k)) return; const n=+String(b.bookedEntity.slot.resource.name).replace(/\D/g,''); if(n) (by[k]=by[k]||[]).push(n); });
+  const dates=new Set(Object.keys(by).concat(Object.keys(G.pub)));
+  const h={'Content-Type':'application/json'}; const tk=LS.getItem('lgNtfyTok'); if(tk) h.Authorization='Bearer '+tk.trim();
+  for(const k of dates){ const ns=(by[k]||[]).sort((a,b)=>a-b);
+    if(!ns.length) delete G.pub[k]; else G.pub[k]=ns;     /* une date videe est publiee une fois (o=0) puis oubliee */
+    fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'La Gerbe – ges'+TAG+' : mes places',message:PNAME+' '+k+' : '+(ns.map(pad).join(', ')||'rien')+'\n\n#lg e=mine d='+k+' o='+(ns.join('.')||'0')+' p='+P_+' r=ges'+TAG+' t='+Date.now(),priority:1})}).catch(()=>{}); }
+}catch(e){} }
 
 /* ================= PRENDRE : surveillance temps reel + prise a la liberation ================= */
 async function grab(date,time,n,rid){
@@ -129,7 +152,7 @@ function prendre(date,time,nums,mode,durMin){
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
                 gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
-                refreshJobs();
+                refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
                 if(!job.pending.length){ delete G.jobs[id]; vDel(id); refreshJobs(); return; } /* 'all' : tous pris */
               }
@@ -170,7 +193,7 @@ function forcer(date,time,n,sec){
         if(won){ const secs=((Date.now()-t0)/1000).toFixed(2);
           for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
           gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s',4);
-          status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; break; }
+          status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; publierPlaces(); break; }
         if(G.last429){ G.last429=0; why='429 (quota) après '+k+' essais'; break; }
         await sleep(Math.max(0,FORCE_MS-(Date.now()-t0))); }
       if(job.stop) why='arrêté';
@@ -188,7 +211,7 @@ async function annuler(date,time,n){
       && +String(x.bookedEntity.slot.resource.name).replace(/\D/g,'')===n );
     if(!b){ status('rien à annuler : créneau '+n+' du '+ddmm(date)+' '+time+' n\'est pas dans tes places'); gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · RIEN À ANNULER (pas détenu)',3); return; }
     const c=await P('/_api/bookings-service/v2/bookings/'+b.id+'/cancel',{bookingId:b.id,participantNotification:{notifyParticipants:false},revision:b.revision});
-    if(c.st===200){ gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ANNULÉ',3); status('✅ ANNULÉ créneau '+n+' ('+ddmm(date)+' '+time+')'); }
+    if(c.st===200){ gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ANNULÉ',3); status('✅ ANNULÉ créneau '+n+' ('+ddmm(date)+' '+time+')'); publierPlaces(); }
     else { gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ÉCHEC ANNULATION ('+c.st+')',4); status('⚠️ échec annulation ('+c.st+') : à faire à la main'); }
   }catch(e){ status('erreur annuler : '+(e&&e.message)); }
 }
@@ -349,7 +372,8 @@ function boot(){ ui();
     await tok(true);
     const tplCid = TPL.create && TPL.create.createBookingsInfo[0].booking.contactDetails.contactId;
     if(tplCid && G.cid && G.cid!==tplCid) status('⚠️ compte connecté ≠ modèle ('+PNAME+'). Reconnecte le bon compte avant d\'agir.');
-    else { status('prêt · compte '+PNAME+' · tape une commande'); vResume(); }
+    else { G.acctOk=true; status('prêt · compte '+PNAME+' · tape une commande'); vResume();
+      publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS)); }   /* 1.6.3 : places -> tableau */
   }catch(e){ status('init : '+(e&&e.message)); } })();
   try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
   try{ listenCmds(); }catch(e){}                                              /* 1.6 : ecoute temps reel ntfy */
