@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.5
+// @version      1.6
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.5', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.6', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -22,6 +22,8 @@ const APP=/^13d21c63/;                               /* app id du jeton d'acces 
 const DEFAULT_DUR=30;                                /* minutes d'attente par defaut pour "prendre" */
 const HB=3600000;                                    /* rappel surveillance : toutes les 60 min */
 const TOPIC='ges_creneaux';                          /* flux ntfy DEDIE (separe de laressourcerie) */
+const CMD_TOPIC='ges_commandes';                     /* 1.6 : commandes temps reel (sujet RESERVE, ecriture interdite aux anonymes) */
+const CMD_MAXAGE=30*60000;                           /* 1.6 : une commande plus vieille que 30 min n'est jamais executee */
 
 let TPL=null; try{ TPL=JSON.parse(LS.getItem('lgTpl')||'null'); }catch(e){}
 const P_ = !TPL?'N':(TPL.who==='Lalia'||TPL.who==='L')?'L':(TPL.who==='Thomas'||TPL.who==='T'||TPL.who==='M')?'T':'N';
@@ -53,6 +55,10 @@ async function P(u,b){ const H={'accept':'application/json, text/plain, */*','co
 
 /* ---- lecture dispo d'une date ---- */
 async function slots(d){ return P('/_api/service-availability/v2/time-slots',{serviceId:SVC,fromLocalDate:d+'T00:00:00',toLocalDate:d+'T23:59:59',timeZone:'Europe/Paris',includeNonBookable:true,shouldReturnAllResources:true}); }
+/* 1.6 : carte numero -> id de ressource (stable), apprise a chaque lecture, gardee dans lgGesRid.
+   Amorcage en LECTURE SEULE depuis lgResIds (carte du moteur, si le profil en a une). */
+let RID={}; try{ RID=Object.assign({},JSON.parse(LS.getItem('lgResIds')||'{}'),JSON.parse(LS.getItem('lgGesRid')||'{}')); }catch(e){}
+function learnIds(a){ let ch=0; ((a&&a.j&&a.j.timeSlots)||[]).forEach(s=>(s.availableResources||[]).flatMap(g=>g.resources||[]).forEach(r=>{ const n=+String(r.name||'').replace(/\D/g,''); if(n&&r.id&&RID[n]!==r.id){ RID[n]=r.id; ch=1; } })); if(ch) try{ LS.setItem('lgGesRid',JSON.stringify(RID)); }catch(e){} }
 /* ---- un numero est-il libre sur ce slot + quel est son id de ressource ? ---- */
 function freeInfo(s,n){ if(!s) return {free:false,id:null}; const v=s.bookingPolicyViolations||{};
   const ok = s.bookable===true && s.remainingCapacity>0 && !Object.values(v).some(x=>x===true);
@@ -69,7 +75,7 @@ async function grab(date,time,n,rid){
   const st=new Date(date+'T'+time+':00'), en=new Date(st.getTime()+15*60000);
   const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000';
   s.startDate=f(st); s.endDate=f(en); s.resource={id:rid,name:'Créneau '+pad(n)};
-  const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb); const it=c.j&&c.j.results&&c.j.results[0];
+  const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb); if(c.st===429) G.last429=Date.now(); const it=c.j&&c.j.results&&c.j.results[0];
   if(!(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id)) return false;
   const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id;
   const kk=await P('/_api/cart-v2/v2/carts',kb); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId) return false;
@@ -83,6 +89,19 @@ function motCreneaux(nums,mode){ return mode==='all' ? 'créneaux '+nums.join('+
   : mode==='any' ? 'créneaux '+nums.join(' ou ')+' (une parmi)'
   : 'créneau '+nums[0]; }
 
+/* 1.6 : VEILLES PERSISTANTES. Chaque surveillance est notee dans localStorage.lgGesVeilles
+   (date, heure, numeros restants, mode, heure de fin). Apres un F5 / une mise a jour,
+   le demarrage relance celles dont la fin n'est pas passee, pour le temps qui reste. */
+function vAll(){ try{ return JSON.parse(LS.getItem('lgGesVeilles')||'{}'); }catch(e){ return {}; } }
+function vSave(id,j){ try{ const v=vAll(); v[id]={date:j.date,time:j.time,nums:j.pending,mode:j.mode,end:j.start+j.dur}; LS.setItem('lgGesVeilles',JSON.stringify(v)); }catch(e){} }
+function vDel(id){ try{ const v=vAll(); if(v[id]){ delete v[id]; LS.setItem('lgGesVeilles',JSON.stringify(v)); } }catch(e){} }
+function vResume(){ const v=vAll(); const now=Date.now(); let n=0;
+  for(const id in v){ const r=v[id]; vDel(id);
+    if(!r||!(r.end>now+60000)||!r.nums||!r.nums.length) continue;
+    const mode = r.nums.length<2 ? 'one' : r.mode;
+    prendre(r.date,r.time,r.nums,mode,Math.round((r.end-now)/60000)); n++; }
+  if(n) status('reprise après rechargement : '+n+' surveillance(s) relancée(s)'); }
+
 /* PRENDRE : surveille 1..N creneaux (meme date/heure) et prend selon le mode :
    'one' = un seul creneau ; 'any' (OU) = prend le 1er libre puis s'arrete ;
    'all' (ET) = prend chacun des qu'il se libere, jusqu'a tous les avoir (ou expiration).
@@ -91,14 +110,14 @@ function prendre(date,time,nums,mode,durMin){
   const id=jobId(date,time,nums,mode); const lbl=numsLabel(nums,mode); const mot=motCreneaux(nums,mode);
   if(G.jobs[id]){ status('déjà en surveillance : '+ddmm(date)+' '+time+' c'+lbl); return; }
   const job={stop:false, start:Date.now(), dur:durMin*60000, date, time, nums:nums.slice(), mode, pending:nums.slice(), label:ddmm(date)+' '+time+' c'+lbl};
-  G.jobs[id]=job; refreshJobs();
+  G.jobs[id]=job; refreshJobs(); vSave(id,job);
   gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot+' (jusqu\'à '+durMin+' min)',3);
   (async()=>{ let lastHb=Date.now(); const got=[];
     try{
       while(!job.stop && !G.stopped && Date.now()<job.start+job.dur){
         if(Date.now()-lastHb>=HB){ lastHb=Date.now(); gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot,2); }
         let a; try{ a=await slots(date); }catch(e){ a={st:0}; }
-        if(a.st===200){
+        if(a.st===200){ learnIds(a);
           const s=((a.j&&a.j.timeSlots)||[]).find(x=>String(x.localStartDate).startsWith(date+'T'+time));
           for(const n of job.pending.slice()){            /* parcourt les creneaux encore a prendre */
             if(job.stop) break;
@@ -107,12 +126,12 @@ function prendre(date,time,nums,mode,durMin){
               const tDet=Date.now();                      /* top depart : detection de la liberation */
               const won=await grab(date,time,n,fi.id);
               if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
-                got.push(n); job.pending=job.pending.filter(x=>x!==n);
+                got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
                 gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection)',4);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
                 refreshJobs();
-                if(mode!=='all'){ delete G.jobs[id]; refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
-                if(!job.pending.length){ delete G.jobs[id]; refreshJobs(); return; } /* 'all' : tous pris */
+                if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
+                if(!job.pending.length){ delete G.jobs[id]; vDel(id); refreshJobs(); return; } /* 'all' : tous pris */
               }
             }
           }
@@ -120,14 +139,44 @@ function prendre(date,time,nums,mode,durMin){
         await sleep(a.st===429?5000:80);   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
       }
       delete G.jobs[id]; refreshJobs();
+      if(G.stopped) return;                 /* script remplace dans la page : la veille reste notee, la nouvelle instance la reprend */
+      vDel(id);
       if(job.stop){ status('surveillance arrêtée : '+ddmm(date)+' '+time+' c'+lbl); }
       else if(mode==='all'){
         if(got.length){ gntfy('PRENDRE · '+ddmm(date)+' '+time+' · '+TAG+' · pris '+got.join('+')+' · NON PRIS '+job.pending.join('+')+' · DURÉE EXPIRÉE',4); status('⏱️ durée expirée · pris '+got.join('+')+' · reste '+job.pending.join('+')); }
         else { gntfy('PRENDRE · '+ddmm(date)+' '+time+' · créneaux '+nums.join('+')+' · '+TAG+' · DURÉE EXPIRÉE (aucun pris)',4); status('⏱️ durée expirée sans prise · créneaux '+nums.join('+')); }
       }
       else { gntfy('PRENDRE · '+ddmm(date)+' '+time+' · '+mot+' · '+TAG+' · DURÉE EXPIRÉE',4); status('⏱️ durée expirée sans prise · '+mot); }
-    }catch(e){ delete G.jobs[id]; refreshJobs(); status('erreur prendre : '+(e&&e.message)); }
+    }catch(e){ delete G.jobs[id]; vDel(id); refreshJobs(); status('erreur prendre : '+(e&&e.message)); }
   })();
+}
+
+/* ================= 1.6 : FORCER (tir anticipe force, court) =================
+   Tire A L'AVEUGLE sur UN numero : une creation toutes les 300 ms pendant N s (defaut 20, max 60),
+   sans attendre de le voir libre. Fait pour la reprise : on lance, puis on annule a la main
+   le numero chez son detenteur pendant la fenetre. Arret au 1er succes, au 1er 429, ou a la fin.
+   Chaque essai refuse consomme du quota (1500/h par adresse, partage avec la flotte) : ~65 essais max pour 20 s. */
+const FORCE_MS=300, FORCE_DEF=20, FORCE_MAX=60;
+function forcer(date,time,n,sec){
+  const id='F|'+date+'|'+time+'|'+n;
+  if(G.jobs[id]){ status('tir forcé déjà en cours : '+ddmm(date)+' '+time+' c'+n); return; }
+  if(!RID[n]){ status('⚠️ id du créneau '+n+' inconnu : impossible de tirer à l\'aveugle (laisser une veille le voir libre une fois)'); return; }
+  G.last429=0; const job={stop:false,date,time,nums:[n],label:'🔥 '+ddmm(date)+' '+time+' c'+n}; G.jobs[id]=job; refreshJobs();
+  gntfy('TIR FORCÉ lancé · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · '+sec+' s · annule maintenant côté détenteur',4);
+  status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' pendant '+sec+' s : annule maintenant !');
+  (async()=>{ const end=Date.now()+sec*1000; let k=0, why='fin des '+sec+' s';
+    try{ while(!job.stop && !G.stopped && Date.now()<end){ k++; const t0=Date.now();
+        let won=false; try{ won=await grab(date,time,n,RID[n]); }catch(e){}
+        if(won){ const secs=((Date.now()-t0)/1000).toFixed(2);
+          for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
+          gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s',4);
+          status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; break; }
+        if(G.last429){ G.last429=0; why='429 (quota) après '+k+' essais'; break; }
+        await sleep(Math.max(0,FORCE_MS-(Date.now()-t0))); }
+      if(job.stop) why='arrêté';
+      if(why){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4); status('⏹ tir forcé sans prise c'+n+' : '+why); }
+    }catch(e){ status('erreur tir forcé : '+(e&&e.message)); }
+    delete G.jobs[id]; refreshJobs(); })();
 }
 
 /* ================= ANNULER : immediat ================= */
@@ -163,12 +212,14 @@ function parseCmd(line){
   /* normalise les mots "et"/"ou" en +/, : "1 et 2 et 3" -> "1+2+3" ; "1 ou 2 ou 3" -> "1,2,3" */
   const norm=line.trim().replace(/\s+/g,' ').replace(/\s*\bet\b\s*/gi,'+').replace(/\s*\bou\b\s*/gi,',');
   const t=norm.split(/\s+/); const act=(t[0]||'').toLowerCase();
-  if(act!=='prendre'&&act!=='annuler'&&act!=='stop') return {err:'Format : "prendre JJ/MM HH:MM N [min]"  ·  liste : 1,2,3 (ou)  /  1+2+3 (et)  ·  "annuler JJ/MM HH:MM N"'};
+  if(act!=='prendre'&&act!=='annuler'&&act!=='stop'&&act!=='forcer') return {err:'Format : "prendre JJ/MM HH:MM N [min]"  ·  liste : 1,2,3 (ou)  /  1+2+3 (et)  ·  "annuler JJ/MM HH:MM N"  ·  "forcer JJ/MM HH:MM N [s]"'};
   const date=parseDate(t[1]); if(!date) return {err:'date invalide (ex : 17/12 ou 17/12/2026)'};
   const tm=(t[2]||'').match(/^(\d{1,2}):(\d{2})$/); if(!tm) return {err:'heure invalide (ex : 14:00)'};
   const time=pad(+tm[1])+':'+tm[2];
   const pn=parseNums(t[3]); if(!pn) return {err:'créneau(x) invalide(s) — ex : 5  /  1,2,3 (ou)  /  1+2+3 (et), chacun de 1 à 12'};
-  const dur = act==='prendre' ? (t[4]!=null&&+t[4]>0?+t[4]:DEFAULT_DUR) : 0;
+  if(act==='forcer' && pn.mode!=='one') return {err:'forcer : un seul créneau (ex : forcer 17/12 14:00 2 20)'};
+  const dur = act==='prendre' ? (t[4]!=null&&+t[4]>0?+t[4]:DEFAULT_DUR)
+            : act==='forcer'  ? Math.min(FORCE_MAX,(t[4]!=null&&+t[4]>0?+t[4]:FORCE_DEF)) : 0;
   return {act,date,time,nums:pn.nums,mode:pn.mode,dur}; }
 
 function exec(line){ if(!line||!line.trim()) return;
@@ -188,6 +239,7 @@ function exec(line){ if(!line||!line.trim()) return;
     } else if(!stopped.length) status('aucune surveillance pour '+ddmm(c.date)+' '+c.time+' c'+c.nums.join(','));
     return;
   }
+  if(c.act==='forcer'){ forcer(c.date,c.time,c.nums[0],c.dur); return; }
   /* prendre */
   const desc = c.mode==='all' ? 'créneaux '+c.nums.join('+')+' (tous)' : c.mode==='any' ? 'créneaux '+c.nums.join(' ou ')+' (une parmi)' : 'créneau '+c.nums[0];
   status('surveillance lancée : '+ddmm(c.date)+' '+c.time+' '+desc+' pendant '+c.dur+' min');
@@ -228,6 +280,12 @@ const CMD_URL='https://raw.githubusercontent.com/productsmarcus/tableau/main/ges
 const CMD_MS=8000;
 function cmdDone(){ try{ return JSON.parse(LS.getItem('lgGesDone')||'[]'); }catch(e){ return []; } }
 function cmdMark(id){ try{ const d=cmdDone(); if(!d.includes(id)){ d.push(id); while(d.length>300) d.shift(); LS.setItem('lgGesDone',JSON.stringify(d)); } }catch(e){} }
+/* execution commune aux deux canaux (GitHub et ntfy) : meme dedup lgGesDone, meme ciblage par tag */
+function runCmd(c,src){ if(!c||!c.id||c.profile!==TAG) return; const done=cmdDone(); if(done.includes(c.id)) return;
+  cmdMark(c.id);
+  if(c.ts && Date.now()-c.ts>CMD_MAXAGE){ status('commande trop ancienne ignorée ('+src+') : '+c.cmd); return; }
+  status('↩ commande reçue ('+src+') : '+c.cmd);
+  try{ exec(c.cmd); }catch(e){ status('erreur commande : '+(e&&e.message)); } }
 async function pollCmds(){ if(G.stopped) return;
   /* URL canonique SANS query : GitHub purge son CDN a chaque push dessus (frais en quelques s).
      Un ?t= fabriquerait au contraire une variante figee non purgee -> on l'evite. */
@@ -236,14 +294,47 @@ async function pollCmds(){ if(G.stopped) return;
   const done = cmdDone();
   (data.commands||[]).forEach(c=>{
     if(!c||!c.id||c.profile!==TAG||done.includes(c.id)) return;
-    cmdMark(c.id);
-    if(first) return;                                      /* amorcage : on note sans executer */
-    status('↩ commande reçue : '+c.cmd);
-    try{ exec(c.cmd); }catch(e){ status('erreur commande : '+(e&&e.message)); }
+    if(first){ cmdMark(c.id); return; }                    /* amorcage : on note sans executer */
+    runCmd({id:c.id,profile:c.profile,cmd:c.cmd},'GitHub');
   });
   if(LS.getItem('lgGesDone')==null) LS.setItem('lgGesDone','[]');  /* amorcage garanti meme si fichier vide */
 }
 G.pollCmds=pollCmds;
+
+/* ===== 1.6 : pilotage TEMPS REEL par ntfy (sujet ges_commandes, ~1-2 s) =====
+   Le fichier GitHub reste en SECOURS (meme ids -> jamais execute deux fois).
+   Message accepte : JSON {"id","profile","cmd"} (meme format que ges_commandes.json)
+   ou texte simple "nat prendre 17/12 14:00 5 240" (id = id du message ntfy).
+   Token lu dans localStorage au moment de l'appel, jamais affiche ni journalise.
+   Securite : on n'ecoute QUE si le sujet est reserve sur le compte ntfy du token
+   avec acces "deny-all" pour les anonymes ; sinon ntfy est ignore (GitHub seul). */
+function ntfyH(){ const k=LS.getItem('lgNtfyTok'); return k?{Authorization:'Bearer '+k.trim()}:null; }
+async function cmdTopicSafe(){ const h=ntfyH(); if(!h) return false;
+  try{ const r=await fetch('https://ntfy.sh/v1/account',{headers:h,cache:'no-store'}); if(!r.ok) return false;
+    const a=await r.json(); return (a.reservations||[]).some(x=>x.topic===CMD_TOPIC && x.everyone==='deny-all'); }catch(e){ return false; } }
+function ntfyCmd(m){ const ts=(m.time||0)*1000; let t=String(m.message||'').trim();
+  try{ const j=JSON.parse(t); if(j&&j.cmd) return {id:j.id||('n'+m.id),profile:j.profile,cmd:j.cmd,ts}; }catch(e){}
+  const k=t.indexOf(' '); return {id:'n'+m.id,profile:t.slice(0,k).toLowerCase(),cmd:t.slice(k+1),ts}; }
+async function listenCmds(){
+  if(!(await cmdTopicSafe())){ G.ntfyCmd='off'; status('ℹ️ commandes ntfy inactives (sujet '+CMD_TOPIC+' non réservé ou token absent) · GitHub seul'); return; }
+  G.ntfyCmd='on';
+  if(!LS.getItem('lgGesNtfyLast')) LS.setItem('lgGesNtfyLast',String(Math.floor(Date.now()/1000)));  /* amorcage : rien d'anterieur a l'installation */
+  while(!G.stopped){
+    const ac=new AbortController(); let alive=Date.now();
+    const wd=setInterval(()=>{ if(Date.now()-alive>100000) ac.abort(); },10000); G.timers.push(wd);  /* ntfy envoie un keepalive /45 s */
+    try{ const h=ntfyH(); if(!h) break;
+      const r=await fetch('https://ntfy.sh/'+CMD_TOPIC+'/json?since='+encodeURIComponent(LS.getItem('lgGesNtfyLast')),{headers:h,cache:'no-store',signal:ac.signal});
+      if(r.ok){ const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
+        for(;;){ const {value,done}=await rd.read(); if(done||G.stopped) break; alive=Date.now();
+          buf+=dec.decode(value,{stream:true}); let i;
+          while((i=buf.indexOf('\n'))>=0){ const line=buf.slice(0,i); buf=buf.slice(i+1); if(!line.trim()) continue;
+            let m; try{ m=JSON.parse(line); }catch(e){ continue; }
+            if(m.event!=='message') continue;
+            LS.setItem('lgGesNtfyLast',m.id);              /* rattrapage apres F5 : on repart d'ici (cache ntfy 12 h) */
+            runCmd(ntfyCmd(m),'ntfy'); } } }
+    }catch(e){}
+    clearInterval(wd); if(!G.stopped) await sleep(3000);          /* coupure -> reconnexion, les messages manques sont rattrapes via since */
+  } }
 
 /* ================= demarrage ================= */
 function boot(){ ui();
@@ -251,9 +342,10 @@ function boot(){ ui();
     await tok(true);
     const tplCid = TPL.create && TPL.create.createBookingsInfo[0].booking.contactDetails.contactId;
     if(tplCid && G.cid && G.cid!==tplCid) status('⚠️ compte connecté ≠ modèle ('+PNAME+'). Reconnecte le bon compte avant d\'agir.');
-    else status('prêt · compte '+PNAME+' · tape une commande');
+    else { status('prêt · compte '+PNAME+' · tape une commande'); vResume(); }
   }catch(e){ status('init : '+(e&&e.message)); } })();
-  try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance */
+  try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
+  try{ listenCmds(); }catch(e){}                                              /* 1.6 : ecoute temps reel ntfy */
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
 
