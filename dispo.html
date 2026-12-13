@@ -96,6 +96,29 @@ function applySnap(snap){
     MV.sort((a,b)=>b.t-a.t); if(MV.length>200) MV.length=200; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} }
   snapAt=Date.now();
 }
+/* 13/12 soir : places de l'equipe lues DIRECTEMENT sur les messages #lg e=mine / e=book / e=cancel (tireurs lgcore et gescore).
+   TM[date][p]={t, h:{"14:00":[n..], "14:45":[n..]}}  p = N|L|T.  Horaire principal = champ o= ; autres horaires = champ x= (HHMM-n.n/HHMM-n), si present.
+   Ne passe pas par obs1 : numeros 1 a 12 (obs1 ne garde que 1 a 6) et rien n'est perdu quand obs1 est recharge. Garde en local (dates a venir). */
+let TM={}; try{ TM=JSON.parse(localStorage.getItem('lgDispoTeam')||'{}')||{}; }catch(e){ TM={}; }
+function saveTM(){ try{ const td=new Date(); const today=td.getFullYear()+"-"+pad(td.getMonth()+1)+"-"+pad(td.getDate()); Object.keys(TM).forEach(d=>{ if(d<today) delete TM[d]; }); localStorage.setItem('lgDispoTeam',JSON.stringify(TM)); }catch(e){} }
+const nums12=s=>String(s||"").split(".").map(Number).filter(n=>n>=1&&n<=12).sort((a,b)=>a-b);
+function onTeam(g){
+  if(!/^\d{4}-\d\d-\d\d$/.test(g.d||"")||!/^[NLT]$/.test(g.p||"")) return false;
+  if(g.e!=="mine"&&!(g.e==="book"&&g.n)&&!(g.e==="cancel"&&g.n)) return false;
+  const t=+g.t||0; const D=TM[g.d]=TM[g.d]||{}; const r=D[g.p]=D[g.p]||{t:0,h:{}};
+  if(t&&t<r.t) return false;                               /* message plus ancien que ce qu'on sait deja (relecture des 15 dernieres min) */
+  const mh=mainH(g.d); r.t=Math.max(r.t,t);
+  if(g.e==="mine"){ r.h[mh]=g.o==="0"?[]:nums12(g.o);
+    if(g.x!==undefined){ Object.keys(r.h).forEach(h=>{ if(h!==mh) delete r.h[h]; });
+      String(g.x).split("/").forEach(e=>{ const mm=e.match(/^(\d\d)(\d\d)-([\d.]+)$/); if(mm){ const h=mm[1]+":"+mm[2]; if(h!==mh) r.h[h]=nums12(mm[3]); } }); } }
+  else { const a=new Set(r.h[mh]||[]); if(g.e==="book") a.add(+g.n); else a.delete(+g.n); r.h[mh]=[...a].filter(n=>n>=1&&n<=12).sort((x,y)=>x-y); }
+  saveTM(); return true; }
+/* numeros tenus par p a l'horaire h : messages directs d'abord ; sinon (rien recu pour p) le snapshot d'obs1, horaire principal seulement */
+const teamAt=(d,h,p)=>{ const r=TM[d]&&TM[d][p]; if(r) return r.h[h]||[]; if(h===mainH(d)){ const pl=places[d]; if(pl) return ((p==="T"?pl.M:pl[p])||[]).slice().sort((a,b)=>a-b); } return []; };
+const whoAt=(d,h,n)=>{ for(const p of ["N","L","T"]) if(teamAt(d,h,p).includes(n)) return p==="T"?"M":p; return null; };
+const heldTxt=d=>{ const mh=mainH(d); return ["N","L","T"].map(p=>{ const m=teamAt(d,mh,p);
+    const o=HRS(d).filter(h=>h!==mh).map(h=>[h,teamAt(d,h,p)]).filter(x=>x[1].length).map(x=>x[0]+" : "+x[1].map(pad).join(", "));
+    return p+" : "+(m.length?m.map(pad).join(", "):"–")+(o.length?" ("+o.join(" ; ")+")":""); }).join(" · "); };
 const recentMv=(d,h,n)=>{ const now=Date.now(); for(const m of MV){ if(now-m.t>REC) continue; if(m.d===d&&m.h===h&&m.n===n) return m.k; } return null; };
 
 function render(){ renderIdle();
@@ -104,8 +127,7 @@ function render(){ renderIdle();
   const u=$("upd"); u.textContent="Relevé par "+cur.by+" à "+new Date(cur.t).toLocaleTimeString("fr-FR")+" · il y a "+(age<90?age+" s":Math.round(age/60)+" min");
   u.className="pill p-upd"+(age>2400?" p-old":"");
   if(!cur.days.length){ $("days").innerHTML='<div class="empty">En attente du premier relevé…</div>'; return; }
-  $("days").innerHTML=cur.days.map(z=>{ const pl=places[z.d]||{N:[],L:[],M:[]};
-    const held="N : "+(pl.N.length?pl.N.map(pad).join(", "):"–")+" · L : "+(pl.L.length?pl.L.map(pad).join(", "):"–")+" · T : "+(pl.M&&pl.M.length?pl.M.slice().sort((a,b)=>a-b).map(pad).join(", "):"–");
+  $("days").innerHTML=cur.days.map(z=>{ const held=heldTxt(z.d);
     const rows=HRS(z.d).map(t=>{ const v=z.x[t];
       let c;
       if(Array.isArray(v)) c=v.length?`<span class="cnt c-ok">${v.length}/12 libres</span>`:`<span class="cnt c-full">complet</span>`;
@@ -116,7 +138,7 @@ function render(){ renderIdle();
         if(!open) return `<div class="n u" title="pas encore sorti">–</div>`;
         if(isFree) return `<div class="n ${rec==='lib'?'new':'f'}">${pad(n)}</div>`;
         if(rec==='pri') return `<div class="n gone">${pad(n)}</div>`;
-        if(t===z.s){ const w=pl.N.includes(n)?"N":pl.L.includes(n)?"L":(pl.M&&pl.M.includes(n))?"M":null;
+        { const w=whoAt(z.d,t,n);   /* 13/12 soir : sur les 4 horaires, numeros 1 a 12 */
           if(w) return `<div class="n w${w}" title="${({N:'Nathalie',L:'Lalia',M:'Thomas'})[w]}">${pad(n)}</div>`; }
         if(seen.includes(n)) return `<div class="n" title="pris">${pad(n)}</div>`;
         if(seen.length) return `<div class="n x" title="pris sans avoir été vu">${pad(n)}</div>`;
@@ -149,7 +171,9 @@ function renderIdle(){ const now=Date.now(); const last=MV.length?MV[0].t:null; 
   pl.className="pill p-idle"+(d<20?" fresh":""); }
 function nextOpening(){const now=new Date(); for(let i=0;i<15;i++){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i); if(!OPEN[d.getDay()]) continue; const [h,m]=OPEN[d.getDay()].split(":").map(Number); const op=new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,m-1); if(op>now) return op;} return null;}
 
-function handle(m){ if(!m||m.event!=="message") return; const s=String(m.message||""); const mm=s.match(/#lgsnap ([\s\S]+)/); if(!mm) return;
+function handle(m){ if(!m||m.event!=="message") return; const s=String(m.message||"");
+  const lg=s.match(/#lg ([^\n]+)/); if(lg){ const g={}; lg[1].split(" ").forEach(kv=>{ const i=kv.indexOf("="); if(i>0) g[kv.slice(0,i)]=kv.slice(i+1); }); if(!g.t) g.t=String((m.time||0)*1000); if(onTeam(g)) render(); return; }
+  const mm=s.match(/#lgsnap ([\s\S]+)/); if(!mm) return;
   try{ const snap=JSON.parse(mm[1]); applySnap(snap); render(); }catch(e){} }
 function connect(){ try{ if(es) es.close(); }catch(e){}
   es=new EventSource("https://ntfy.sh/laressourcerie/sse?since=15m");
