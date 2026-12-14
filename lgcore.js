@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1h';
+const VER='core1i';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -193,7 +193,7 @@ async function boot(){
 if(!IS_OBS){
   const RECOV = LS.getItem('lgRecoveryOnly')==='1';     /* Thomas : recuperation seule, ne tire pas la course */
   const LEAD  = ()=>LS.getItem('lgTirLead')!=='0';      /* meneur du tir a l'aveugle : ACTIF PAR DEFAUT (sauf reglage explicite a 0) */
-  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
+  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000, LATEMIN=6;   /* LATEMIN : numeros libres minimum pour croire a une ouverture tardive (sur 12) */   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
   const getLSD   = k=>k+'T'+mainH(k)+':00';             /* CIBLE 14:00 (10:00 sam) UNIQUEMENT */
   const seanceTs = k=>new Date(getLSD(k)).getTime();
   const openMsOf = k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;   /* ~13:59:01 : le "top" attendu */
@@ -210,11 +210,15 @@ if(!IS_OBS){
   let NOA={}; try{ NOA=JSON.parse(LS.getItem('lgNoAnt')||'{}'); }catch(e){}
   /* garde-fou : memoire des ouvertures deja vues -> empeche de re-armer le tir aveugle (fenetre 180s) a chaque rechargement du profil. Purge les dates passees. */
   let OPND={}; try{ OPND=JSON.parse(LS.getItem('lgOpened')||'{}'); const _td=ymd(new Date()); let _ch=0; for(const _d in OPND){ if(_d<_td){ delete OPND[_d]; _ch=1; } } if(_ch) LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){}
+  const lateFrom=()=>{ let v=LS.getItem('lgLateFrom'); if(!v){ v=ymd(new Date()); try{ LS.setItem('lgLateFrom',v); }catch(e){} } return v; };   /* 14/12 : 1er jour ou la regle "date en attente" s'applique (= jour du deploiement sur ce profil) -> les seances deja sorties avant (16, 17, 19/12...) ne sont jamais prises pour des ouvertures tardives */
   const BO=b=>b?Math.min(b*2,10000):1000;
-  const bbStop=(k,why)=>{ if(NOA[k]) return false; NOA[k]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('tir aveugle ARRETE '+k+' ('+why+') -> numeros vus libres seulement'); return true; };
+  /* 14/12 (Marc) : le 429 vient du quota HORAIRE (reset a chaque heure pleine) -> la coupure de l'aveugle ne vaut que pour l'heure en cours (15:00, 16:00...). Avant : coupee pour toute la date. */
+  const HR=t=>Math.floor(t/3600000);
+  const noaOn=k=>!!NOA[k] && HR(NOA[k])===HR(Date.now());
+  const bbStop=(k,why)=>{ if(noaOn(k)) return false; NOA[k]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('tir aveugle ARRETE '+k+' ('+why+') -> numeros vus libres seulement'); return true; };
   const noBlind=k=>{ if(bbStop(k,'429')) ntfy('tir aveugle arrete','Seance '+k+' : 429 -> aveugle coupe (numeros vus libres).','e=noblind d='+k,3); };
   /* ANT : tir A L'AVEUGLE autorise ? meneur + quota dispo + pas de 429 + fenetre 58:55->59:30 (ou 180 s apres sortie) */
-  const ANT=(k,S,n)=>{ if(!LEAD()||NOA[k]||!quotaOK()) return false; const nw=Date.now();
+  const ANT=(k,S,n)=>{ if(!LEAD()||noaOn(k)||!quotaOK()) return false; const nw=Date.now();
     if(!S.openAt) return !!S.win0 && nw>=S.win0-PRELEAD && nw<S.win0+PRE;
     return nw<S.openAt+ANTMAX && !(S.gone&&S.gone[n]); };
   /* payload de creation : modele lgTpl, seule la date/ressource change */
@@ -288,7 +292,7 @@ if(!IS_OBS){
     if(g.e==='book'&&g.n&&/^[NLT]$/.test(g.p||'')){ tAdd(g.d,g.p,+g.n); return; }
     if(g.e==='mine'&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ tSet(g.d,g.p,(g.o&&g.o!=='0')?String(g.o).split('.').map(Number):[]); return; }
     if(g.e==='cancel'&&g.n&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ if(W.tp[g.d]&&W.tp[g.d][g.p]) W.tp[g.d][g.p].delete(+g.n); return; }
-    if(g.e==='noblind'){ if(!NOA[g.d]){ NOA[g.d]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('aveugle coupe par l\'equipe (429) '+g.d+' -> numeros vus libres'); } return; }   /* un tireur a pris un 429 -> toute l'equipe coupe l'aveugle (garde du 1500) */
+    if(g.e==='noblind'){ if(!noaOn(g.d)){ NOA[g.d]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('aveugle coupe par l\'equipe (429) '+g.d+' -> numeros vus libres'); } return; }   /* un tireur a pris un 429 -> toute l'equipe coupe l'aveugle (garde du 1500) */
     if(g.e==='report'){ (async()=>{ try{ await readMine(g.d); }catch(e){} })(); return; }   /* obs1 demande une relecture fraiche */
     if(g.e==='drop'&&g.tg===P_&&g.n){ (async()=>{ try{ await cancelN(g.d,+g.n); }catch(e){} })(); return; }   /* obs1 ordonne d'annuler mon numero (tg=detenteur) */
     if(g.e==='xfer'&&g.to===P_&&g.n){ recover(g.d,+g.n); return; }   /* obs1 ordonne un transfert vers moi (to=receveur) */
@@ -315,8 +319,13 @@ if(!IS_OBS){
     const a=await slots(ds[0],ds[ds.length-1]); if(a.st===200) learnIds(a);
     const rel=k=>((a.j&&a.j.timeSlots)||[]).some(x=>String(x.localStartDate).startsWith(k+'T'+mainH(k))&&!(x.bookingPolicyViolations&&x.bookingPolicyViolations.tooEarlyToBook));
     const openDay=k=>ymd(new Date(seanceTs(k)-7*86400000));
-    const act=ds.filter(k=>!W.done[k] && !within24h(k) && openDay(k)>=today).slice(0,2);   /* on surveille les dates dont l'ouverture J-7 est AUJOURD'HUI ou a venir (robuste : ne depend pas de l'etat du creneau) */
-    return {act,a}; }
+    /* 14/12 (Marc) : une date dont le jour d'ouverture J-7 est PASSE sans qu'on l'ait vue sortir (OPND) reste surveillee
+       jusqu'a sa sortie reelle (ouverture manuelle tardive, meme apres la sortie de la seance d'apres), ou jusqu'a J-1 (within24h).
+       Ces dates "en attente" s'AJOUTENT aux 2 dates normales (elles ne les poussent pas dehors). */
+    const ok=k=>!W.done[k] && !within24h(k);
+    const LF=lateFrom(); const late=ds.filter(k=>ok(k) && openDay(k)<today && openDay(k)>=LF && !OPND[k]);
+    const act=[...late, ...ds.filter(k=>ok(k) && openDay(k)>=today).slice(0,2)];   /* on surveille les dates dont l'ouverture J-7 est AUJOURD'HUI ou a venir (robuste : ne depend pas de l'etat du creneau) */
+    return {act,a,late}; }
   /* boucle principale : surveille les dates actives, tire CELLE QUI SORT (une a la fois), garde l'autre.
      Pour une date NOTEE -> anticipation autour de son heure (13:59/09:59). Pour une date ABSENTE -> detection
      temps reel des 7 donnees (re-sortie hors horaire). La surveillance NE MEURT JAMAIS. */
@@ -327,10 +336,11 @@ if(!IS_OBS){
     const SENT=LS.getItem('lgSentinel')!=='0';   /* 12/12 : TOUS les tireurs sont sentinelles (lecture une a la fois, 300ms au calme / 80ms quand une seance est attendue) ; lgSentinel=0 pour en retirer un */
     (async()=>{ while(!W.stopped){ W.hb=Date.now(); try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
-      const {act,a}=await watchSet();
+      const {act,a,late}=await watchSet();
       if(!act.length){ bar('aucune seance a surveiller'); await sleep(30000); continue; }
       const nw=Date.now();
-      const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; return !!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline); };
+      const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; return !!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline)
+        && (!late.includes(k) || (s.free||[]).length>=LATEMIN); };   /* date en attente : une VRAIE ouverture montre beaucoup de numeros libres ; 1-2 libres = desistement sur une seance complete que ce profil n'a pas vue sortir -> pas de tir */
       /* une date est-elle PRETE a tirer ? (sortie vue / signalee / fenetre d'anticipation de son heure notee) */
       let fired=false;
       for(const k of act){ const S=S_of(k); S.stop=false; const w0=S.win0-120000;
@@ -344,7 +354,7 @@ if(!IS_OBS){
         if(nw>=S.win0+ANTMAX) slp=Math.min(slp,8000);     /* heure theorique passee sans sortie -> veille 8s (re-sortie tardive possible) */
         else if(w0-nw<120000) slp=Math.min(slp,2000);     /* <2 min avant la fenetre notee -> 2s */
         else slp=Math.min(slp,20000); }                   /* sinon 20s */
-      if(SENT){ const hotS=act.some(k=>{ const S=S_of(k); return !S.openAt && nw>=S.win0-240000; });   /* date pas encore sortie et >= 4 min avant le top (13:55:01 / 09:55:01) */
+      if(SENT){ const hotS=act.some(k=>{ const S=S_of(k); return !late.includes(k) && !S.openAt && nw>=S.win0-240000; });   /* date en attente (jour d'ouverture passe) -> cadence calme 300ms : 8 tireurs + obs1 = une lecture ~toutes les 40 ms pour l'equipe */   /* date pas encore sortie et >= 4 min avant le top (13:55:01 / 09:55:01) */
         slp=(a&&a.st===429)?5000:(hotS?80:300); }   /* SENTINELLE : 300ms au calme, 80ms des 4 min avant le top jusqu'a la sortie ; sur 429 -> 5s */
       bar((SENT?'SENTINELLE ':'surveille ')+act.map(k=>k.slice(8)).join(' + ')+' (7 donnees)');
       for(let w=0;w<slp&&!W.stopped;w+=1000){ await sleep(Math.min(1000,slp-w)); if(act.some(k=>W.openSig[k]>Date.now()-300000)) break; }   /* un signal de sortie coupe la veille -> reaction <1s */
@@ -411,7 +421,7 @@ if(IS_OBS){
       }
       const s7=st.slots[mainH(k)]||{present:false}; st.s7=s7;
       if(s7.present&&s7.free) s7.free.forEach(n=>{ if(n>=1&&n<=5&&!st.seen[n]) st.seen[n]=now; });
-      if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k,4); }
+      if(s7.bookable&&!st.topSent&&!(ymd(new Date(openMsOf(k)))<ymd(new Date())&&(s7.free||[]).length<6)){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k,4); }
     } }
   /* cerveau repartition : N>L>T (plus petit d'abord), surplus annule ; transfert arme-puis-libere */
   async function repartition(k){ const st=S[k]; if(!st||st.repDone) return; st.repDone=true; W._repActive=true;
@@ -481,8 +491,14 @@ if(IS_OBS){
     return 'complete'; };
   const watchedDates=ds=>{ const today=ymd(new Date()); const openDay=k=>ymd(new Date(seanceTs(k)-EARLY*60000));
     const rel=k=>{ const s=S[k]&&S[k].s7; return !!(s&&s.present&&!s.tooEarly); };
-    return ds.filter(k=>!within24h(k) && openDay(k)>=today).slice(0,2); };
+    /* 14/12 (Marc) : comme les tireurs -> date pas vue sortie apres son jour J-7 = surveillee jusqu'a sa sortie (en plus des 2 normales) */
+    const LF=lateFrom(); const late=ds.filter(k=>!within24h(k) && openDay(k)<today && openDay(k)>=LF && !OOP[k]);
+    return [...late, ...ds.filter(k=>!within24h(k) && openDay(k)>=today).slice(0,2)]; };
   let STAT={}; try{ STAT=JSON.parse(LS.getItem('lgStat')||'{}'); }catch(e){}
+  /* 14/12 : sorties vues par obs1, gardees au rechargement (lgObsOpened) ; dates passees purgees */
+  const lateFrom=()=>{ let v=LS.getItem('lgLateFrom'); if(!v){ v=ymd(new Date()); try{ LS.setItem('lgLateFrom',v); }catch(e){} } return v; };   /* 14/12 : 1er jour ou la regle "date en attente" s'applique (= jour du deploiement sur ce profil) -> les seances deja sorties avant (16, 17, 19/12...) ne sont jamais prises pour des ouvertures tardives */
+  let OOP={}; try{ OOP=JSON.parse(LS.getItem('lgObsOpened')||'{}'); const _td=ymd(new Date()); for(const _d in OOP){ if(_d<_td) delete OOP[_d]; } }catch(e){}
+  const markOpen=k=>{ if(OOP[k]) return; OOP[k]=Date.now(); try{ LS.setItem('lgObsOpened',JSON.stringify(OOP)); }catch(e){} };
   function checkStatus(ds){ try{ const w=watchedDates(ds); const keep={};
     for(const k of w){ const cur=statutOf(k); if(cur==null) continue; keep[k]=cur; const prev=STAT[k];
       if(prev!=null && prev!==cur){ const ddmm=k.slice(8)+'/'+k.slice(5,7);
@@ -517,7 +533,8 @@ if(IS_OBS){
       if(rd.length){ const a=await slots(rd[0],rd[rd.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
-          if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
+          const lateK=ymd(new Date(openMsOf(k)))<ymd(new Date());   /* (dates sorties avant lateFrom : hors watchedDates, donc jamais ici) */ if(lateK&&s7.bookable&&(s7.free||[]).length<6) continue;   /* date en attente : 1-2 libres = desistement, pas une ouverture */
+          if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
         ingest(a,rd); checkStatus(w);
         if(W._moved&&Date.now()-(W._lastSnap||0)>=2000){ W._moved=false; snapshot(); } } }   /* mouvement -> tableau a jour (au plus 1 envoi / 2 s) */
     }catch(e){} await sleep(bk); } })();
