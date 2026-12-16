@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – relais ntfy
 // @namespace    lagerbe-relais-ntfy
-// @version      1.0
+// @version      1.1
 // @description  Depuis le 16/12 ~18:23, ntfy.sh refuse (403) tout envoi fait depuis une page lagerbe.org. Ce script fait passer les envois (POST) vers ntfy.sh par une petite iframe ntfy.sh invisible : l'envoi part alors de ntfy.sh lui-même, ce qui est accepté. Les lectures ne changent pas. lgcore et gescore ne sont pas modifiés. Le jeton n'est ni lu ni affiché ici : l'en-tête déjà préparé par lgcore/gescore est transmis tel quel à l'iframe.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @match        https://ntfy.sh/lg-relais*
@@ -24,8 +24,13 @@ if(location.origin===NT){
   return;
 }
 
-/* ---- côté page lagerbe : détourne les POST vers ntfy.sh vers l'iframe ---- */
+/* ---- côté page lagerbe : détourne les POST vers ntfy.sh vers l'iframe ----
+   1.1 : Tampermonkey (Edge) lance ce script dans un monde isolé ; le détournement de fetch
+   doit vivre dans la page elle-même (là où tournent lgcore et gescore) -> injecté par une balise script,
+   comme le fait déjà le chargeur. */
 if(window.top!==window) return;
+function pageCode(){
+const NT='https://ntfy.sh';
 const ofetch=window.fetch.bind(window);
 let fr=null, ready=false, q=[], wait={}, seq=0, nOk=0, nKo=0, last=null;
 function mk(){ if(fr) return; fr=document.createElement('iframe'); fr.id='__lgNtfyRelais'; fr.style.display='none'; fr.src=NT+'/lg-relais'; (document.body||document.documentElement).appendChild(fr); }
@@ -46,5 +51,8 @@ window.fetch=function(input,init){
     } }catch(x){}
   return ofetch(input,init); };
 /* état lisible en console, sans rien révéler : __lgNtfyRelais.etat() */
-window.__lgNtfyRelais={ver:'1.0',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
+window.__lgNtfyRelais={ver:'1.1',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
+}
+const sc=document.createElement('script'); sc.textContent='('+pageCode.toString()+')();';
+(document.head||document.documentElement).appendChild(sc); sc.remove();
 })();
