@@ -37,7 +37,7 @@ let TPL=null; try{ TPL=JSON.parse(LS.getItem('lgTpl')||'null'); }catch(e){}   /*
 const P_ = !TPL ? 'N' : (TPL.who==='Lalia'||TPL.who==='L')?'L' : (TPL.who==='Thomas'||TPL.who==='T'||TPL.who==='M')?'T' : 'N';
 const PNAME = ({N:'Nathalie',L:'Lalia',T:'Thomas'})[P_];
 /* triplet vise par ce profil : nat=1-2-3, lal=2-3-4, tho=3-4-5 (surchargé par lgTirNums) */
-const NUMS = (()=>{ const d={N:[1,2,3],L:[2,3,4],T:[3,4,5]}[P_];
+const NUMS = (()=>{ const d={N:[1,3,4],L:[2,3,4],T:[3,4,5]}[P_];   /* 16/12 (Marc) : N vise 1-3-4 (le 2 tombe chez L sans transfert) */
   try{ const a=String(LS.getItem('lgTirNums')||'').split(/[ ,;]+/).map(Number).filter(x=>x>=1&&x<=12); return a.length?a:d; }catch(e){ return d; } })();
 W.P_=P_; W.nums=NUMS;
 const NS=()=>NUMS.map(pad).join('/');
