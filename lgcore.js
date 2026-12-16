@@ -111,9 +111,13 @@ const hrInc=()=>{ try{ const h=hKey(); const o=JSON.parse(LS.getItem('lgHr')||'{
 const quotaOK=()=>hrN()<HCAP;   /* true = quota dispo (tir anticipe permis) ; false = bascule tir classique */
 W.quotaOK=quotaOK; W.hrN=hrN;
 
+/* 16/12 : ntfy.sh refuse (403) les envois partant d'une page lagerbe.org -> si le userscript « La Gerbe – relais ntfy »
+   est installe, l'envoi passe par son iframe ntfy.sh (__lgNtfyPost) ; sinon envoi direct comme avant. */
+function lgNtfyPost(h,b){ const f=window.__lgNtfyPost; return f?f('https://ntfy.sh/',h,b):fetch('https://ntfy.sh/',{method:'POST',headers:h,body:b}); }
+
 /* ---- ntfy : publication (#lg) + abonnement SSE (canal cross-profils) ---- */
 async function ntfy(title,human,tag,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
-  await fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'La Gerbe – '+ROLE+' : '+title,message:human+'\n\n#lg '+tag+' p='+P_+' r='+ROLE+' t='+Date.now()+(DRY()?' dry=1':''),priority:(prio||2)})}); }catch(e){} }
+  await lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'La Gerbe – '+ROLE+' : '+title,message:human+'\n\n#lg '+tag+' p='+P_+' r='+ROLE+' t='+Date.now()+(DRY()?' dry=1':''),priority:(prio||2)})); }catch(e){} }
 W.ntfy=ntfy;
 /* abonnement : parse les messages #lg en objet g{e,d,n,...} et route vers W.onMsg (defini par le module) */
 function listen(){ try{
@@ -474,12 +478,12 @@ if(IS_OBS){
       d[k]=o; });
     const snap={t:Date.now(),d,mv:(W.mov||[]).slice(0,25)};   /* 25 plus recents (message ntfy < 4 Ko) ; la page cumule les 200 derniers */
     const h={'Content-Type':'application/json'}; const tk=LS.getItem('lgNtfyTok'); if(tk) h.Authorization='Bearer '+tk.trim();
-    fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'obs1 snapshot',message:'#lgsnap '+JSON.stringify(snap),priority:1,tags:['lgsnap']})}).catch(()=>{});
+    lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'obs1 snapshot',message:'#lgsnap '+JSON.stringify(snap),priority:1,tags:['lgsnap']})).catch(()=>{});
   }catch(e){} }
   /* demande de releve des places aux tireurs REELS : envoyee SANS dry -> traverse le mur reel/blanc.
      Cote tireur c'est readMine (lecture seule), donc obs1 reste a blanc (ne reserve/annule rien). */
   function reqReport(k){ try{ const h={'Content-Type':'application/json'}; const tk=LS.getItem('lgNtfyTok'); if(tk) h.Authorization='Bearer '+tk.trim();
-    fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'La Gerbe – obs1 : releve des places',message:'Releve demande pour '+k+'.\n\n#lg e=report d='+k+' r=obs1 t='+Date.now(),priority:1})}).catch(()=>{}); }catch(e){} }
+    lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'La Gerbe – obs1 : releve des places',message:'Releve demande pour '+k+'.\n\n#lg e=report d='+k+' r=obs1 t='+Date.now(),priority:1})).catch(()=>{}); }catch(e){} }
   /* ===== ALERTE changement de statut des 2 dates surveillees (priorite 4 = sonore, UNIQUEMENT au changement) ===== */
   const within24h=k=>Date.now()>=seanceTs(k)-86400000;
   const LIB={absente:'sans date (absente du planning)',programmee:'programmee (date posee, pas encore sortie)','SORTIE':'SORTIE — reservable !',complete:'complete / fermee','hors-ligne':'reservation en ligne desactivee'};

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.0
+// @version      1.7.2
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.0', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.2', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -66,8 +66,11 @@ function freeInfo(s,n){ if(!s) return {free:false,id:null}; const v=s.bookingPol
   return {free: ok && !!id, id}; }
 
 /* ================= ntfy DEDIE (topic ges_creneaux, token lu en local) ================= */
+/* 16/12 : ntfy.sh refuse (403) les envois partant d'une page lagerbe.org -> si le userscript « La Gerbe – relais ntfy »
+   est installe, l'envoi passe par son iframe ntfy.sh (__lgNtfyPost) ; sinon envoi direct comme avant. */
+function lgNtfyPost(h,b){ const f=window.__lgNtfyPost; return f?f('https://ntfy.sh/',h,b):fetch('https://ntfy.sh/',{method:'POST',headers:h,body:b}); }
 function gntfy(msg,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
-  fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:TOPIC,title:'Gestion '+TAG,message:msg,priority:prio||3})}); }catch(e){} }
+  lgNtfyPost(h,JSON.stringify({topic:TOPIC,title:'Gestion '+TAG,message:msg,priority:prio||3})); }catch(e){} }
 
 /* ================= 1.6.3 : MES PLACES -> tableau (envoi a SENS UNIQUE) =================
    Toutes les 4 min et apres chaque prise/annulation : lit les places du compte (seance principale de chaque date)
@@ -90,7 +93,7 @@ async function publierPlaces(){ try{
   const h={'Content-Type':'application/json'}; const tk=LS.getItem('lgNtfyTok'); if(tk) h.Authorization='Bearer '+tk.trim();
   for(const k of dates){ const ns=(by[k]||[]).sort((a,b)=>a-b);
     if(!ns.length) delete G.pub[k]; else G.pub[k]=ns;     /* une date videe est publiee une fois (o=0) puis oubliee */
-    fetch('https://ntfy.sh/',{method:'POST',headers:h,body:JSON.stringify({topic:'laressourcerie',title:'La Gerbe – ges'+TAG+' : mes places',message:PNAME+' '+k+' : '+(ns.map(pad).join(', ')||'rien')+'\n\n#lg e=mine d='+k+' o='+(ns.join('.')||'0')+' p='+P_+' r=ges'+TAG+' t='+Date.now(),priority:1})}).catch(()=>{}); }
+    lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'La Gerbe – ges'+TAG+' : mes places',message:PNAME+' '+k+' : '+(ns.map(pad).join(', ')||'rien')+'\n\n#lg e=mine d='+k+' o='+(ns.join('.')||'0')+' p='+P_+' r=ges'+TAG+' t='+Date.now(),priority:1})).catch(()=>{}); }
 }catch(e){} }
 
 /* ================= PRENDRE : surveillance temps reel + prise a la liberation ================= */
