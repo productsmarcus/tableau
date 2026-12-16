@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.2
+// @version      1.7.3
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.2', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.3', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -97,7 +97,7 @@ async function publierPlaces(){ try{
 }catch(e){} }
 
 /* ================= PRENDRE : surveillance temps reel + prise a la liberation ================= */
-async function grab(date,time,n,rid){
+async function grab(date,time,n,rid,porte){
   const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot;
   const st=new Date(date+'T'+time+':00'), en=new Date(st.getTime()+15*60000);
   const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000';
@@ -105,6 +105,7 @@ async function grab(date,time,n,rid){
   const t0=Date.now();
   const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb); if(c.st===429) G.last429=Date.now(); const it=c.j&&c.j.results&&c.j.results[0];
   if(!(c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id)) return false;
+  if(porte&&!porte()) return false;   /* 1.7.3 (forcer en parallele) : un seul panier/commande */
   const t1=Date.now(); const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id;
   const kk=await P('/_api/cart-v2/v2/carts',kb); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId) return false;
   const t2=Date.now(); const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId});
@@ -185,28 +186,38 @@ function prendre(date,time,nums,mode,durMin){
    Tire A L'AVEUGLE sur UN numero : une creation toutes les 300 ms pendant N s (defaut 20, max 60),
    sans attendre de le voir libre. Fait pour la reprise : on lance, puis on annule a la main
    le numero chez son detenteur pendant la fenetre. Arret au 1er succes, au 1er 429, ou a la fin.
-   Chaque essai refuse consomme du quota (1500/h par adresse, partage avec la flotte) : ~65 essais max pour 20 s. */
-const FORCE_MS=300, FORCE_DEF=20, FORCE_MAX=60;
+   1.7.3 : apres le 1er essai (controle du quota, seul), les essais partent toutes les 300 ms SANS attendre
+   la reponse du precedent (un refus met ~1 s : ~3 essais en vol, 4 au plus). Une seule creation reussie
+   va au panier/commande ; au 1er succes ou 429 plus rien ne part, les essais deja en vol finissent.
+   Chaque essai refuse consomme du quota (1500/h par adresse, partage avec la flotte) : ~65 essais pour 20 s. */
+const FORCE_MS=300, FORCE_DEF=20, FORCE_MAX=60, FORCE_VOL=4;
 function forcer(date,time,n,sec){
   const id='F|'+date+'|'+time+'|'+n;
   if(G.jobs[id]){ status('tir forcé déjà en cours : '+ddmm(date)+' '+time+' c'+n); return; }
   if(!RID[n]){ status('⚠️ id du créneau '+n+' inconnu : impossible de tirer à l\'aveugle (laisser une veille le voir libre une fois)'); return; }
   G.last429=0; const job={stop:false,date,time,nums:[n],label:'🔥 '+ddmm(date)+' '+time+' c'+n}; G.jobs[id]=job; refreshJobs();
   status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' : 1er essai (contrôle du quota)…');
-  (async()=>{ const end=Date.now()+sec*1000; let k=0, why='fin des '+sec+' s';
-    try{ while(!job.stop && !G.stopped && Date.now()<end){ k++; const t0=Date.now();
-        let won=false; try{ won=await grab(date,time,n,RID[n]); }catch(e){}
-        if(won){ const secs=((Date.now()-t0)/1000).toFixed(2);
-          for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
-          gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+k+' · '+secs+'s · '+(G.lastSteps||''),4);
-          status('✅ PRIS (tir forcé) créneau '+n+' · essai '+k); why=null; publierPlaces(); break; }
-        if(G.last429){ G.last429=0; why=k===1?'429 au 1er essai : quota atteint, tir NON lancé, n\'annule pas':'429 (quota) après '+k+' essais'; break; }
-        if(k===1){   /* 1.7 : "lancé" n'est annoncé qu'apres un 1er essai SANS 429 = le quota accepte encore des creations */
-          gntfy('TIR FORCÉ lancé · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · '+sec+' s · quota OK au 1er essai · annule maintenant côté détenteur',4);
-          status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' pendant '+sec+' s : annule maintenant !'); }
-        await sleep(Math.max(0,FORCE_MS-(Date.now()-t0))); }
-      if(job.stop) why='arrêté';
-      if(why){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4); status('⏹ tir forcé sans prise c'+n+' : '+why); }
+  (async()=>{ const end=Date.now()+sec*1000; let k=0, why='fin des '+sec+' s', pris=false, tient=0, vol=0;
+    const essai=async(i)=>{ const t0=Date.now(); vol++; let won=false;
+      try{ won=await grab(date,time,n,RID[n],()=>{ if(tient||pris) return false; tient=i; return true; }); }catch(e){}
+      vol--; if(!won){ if(tient===i) tient=0; return; }
+      if(pris) return; pris=true; const secs=((Date.now()-t0)/1000).toFixed(2);
+      for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
+      gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+i+' · '+secs+'s · '+(G.lastSteps||''),4);
+      status('✅ PRIS (tir forcé) créneau '+n+' · essai '+i); publierPlaces(); };
+    try{ k=1; await essai(1);
+      if(!pris && G.last429){ why='429 au 1er essai : quota atteint, tir NON lancé, n\'annule pas'; }
+      else if(!pris){   /* 1.7 : "lancé" n'est annoncé qu'apres un 1er essai SANS 429 = le quota accepte encore des creations */
+        gntfy('TIR FORCÉ lancé · '+TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · '+sec+' s · quota OK au 1er essai · annule maintenant côté détenteur',4);
+        status('🔥 tir forcé c'+n+' '+ddmm(date)+' '+time+' pendant '+sec+' s : annule maintenant !');
+        while(!pris && !job.stop && !G.stopped && Date.now()<end){
+          if(G.last429){ why='429 (quota) après '+k+' essais'; break; }
+          if(vol<FORCE_VOL && !tient){ k++; essai(k); }
+          await sleep(FORCE_MS); }
+        while(vol>0) await sleep(50);   /* laisse finir les essais en vol : l'un d'eux peut encore prendre */
+        if(!pris && G.last429 && why.indexOf('429')<0) why='429 (quota) après '+k+' essais'; }
+      if(!pris && job.stop) why='arrêté';
+      if(!pris){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4); status('⏹ tir forcé sans prise c'+n+' : '+why); }
     }catch(e){ status('erreur tir forcé : '+(e&&e.message)); }
     delete G.jobs[id]; refreshJobs(); })();
 }
