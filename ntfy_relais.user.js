@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – relais ntfy
 // @namespace    lagerbe-relais-ntfy
-// @version      1.2
+// @version      1.3
 // @description  Depuis le 16/12 ~18:23, ntfy.sh refuse (403) tout envoi fait depuis une page lagerbe.org. Ce script fait passer les envois (POST) vers ntfy.sh par une petite iframe ntfy.sh invisible : l'envoi part alors de ntfy.sh lui-même, ce qui est accepté. Les lectures ne changent pas. lgcore et gescore ne sont pas modifiés. Le jeton n'est ni lu ni affiché ici : l'en-tête déjà préparé par lgcore/gescore est transmis tel quel à l'iframe.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @match        https://ntfy.sh/lg-relais*
@@ -32,7 +32,6 @@ if(window.top!==window) return;
 function pageCode(){
 const NT='https://ntfy.sh';
 if(window.__lgNtfyRelais) return;
-const ofetch=window.fetch.bind(window);
 let fr=null, ready=false, q=[], wait={}, seq=0, W0=Math.random().toString(36).slice(2,8), nOk=0, nKo=0, last=null;
 function mk(){ if(fr) return; fr=document.createElement('iframe'); fr.id='__lgNtfyRelais'; fr.style.display='none'; fr.src=NT+'/lg-relais'; (document.body||document.documentElement).appendChild(fr); }
 function send(m){ try{ fr.contentWindow.postMessage(m,NT); }catch(x){} }
@@ -42,7 +41,9 @@ window.addEventListener('message',e=>{ if(e.origin!==NT||!fr||e.source!==fr.cont
 function relay(u,h,b){ return new Promise(res=>{ const id=W0+'-'+(++seq); wait[id]=res;
   setTimeout(()=>{ if(wait[id]){ delete wait[id]; nKo++; last=-2; res(-2); } },20000);
   const m={lgRelais:1,id,u,h,b}; mk(); if(ready) send(m); else q.push(m); }); }
-window.fetch=function(input,init){
+let mine=null;
+function inst(){ if(window.fetch===mine) return; const prev=window.fetch;
+mine=function(input,init){
   try{ const u=typeof input==='string'?input:(input&&input.url)||'';
     const m=String((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
     if(m==='POST' && u.indexOf(NT+'/')===0 && init && typeof init.body==='string'){
@@ -50,9 +51,12 @@ window.fetch=function(input,init){
       if(hh){ if(typeof Headers!=='undefined' && hh instanceof Headers) hh.forEach((v,k)=>{ h[k]=v; }); else h=Object.assign({},hh); }
       return relay(u,h,init.body).then(st=>{ if(st<=0) throw new TypeError('relais ntfy : echec ('+st+')'); return new Response(null,{status:st}); });
     } }catch(x){}
-  return ofetch(input,init); };
+  return prev.apply(window,arguments); };
+window.fetch=mine; }
+/* 1.3 : la page Wix remplace window.fetch apres le chargement -> on se repose par-dessus, verifie chaque seconde */
+inst(); setInterval(inst,1000);
 /* état lisible en console, sans rien révéler : __lgNtfyRelais.etat() */
-window.__lgNtfyRelais={ver:'1.2',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
+window.__lgNtfyRelais={ver:'1.3',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
 }
 /* 1.2 : lgcore/gescore peuvent tourner soit dans la page, soit dans le monde de Tampermonkey (chargeur via new Function) :
    on pose le relais dans LES DEUX. */
