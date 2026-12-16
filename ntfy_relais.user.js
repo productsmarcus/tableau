@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – relais ntfy
 // @namespace    lagerbe-relais-ntfy
-// @version      1.1
+// @version      1.2
 // @description  Depuis le 16/12 ~18:23, ntfy.sh refuse (403) tout envoi fait depuis une page lagerbe.org. Ce script fait passer les envois (POST) vers ntfy.sh par une petite iframe ntfy.sh invisible : l'envoi part alors de ntfy.sh lui-même, ce qui est accepté. Les lectures ne changent pas. lgcore et gescore ne sont pas modifiés. Le jeton n'est ni lu ni affiché ici : l'en-tête déjà préparé par lgcore/gescore est transmis tel quel à l'iframe.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @match        https://ntfy.sh/lg-relais*
@@ -31,14 +31,15 @@ if(location.origin===NT){
 if(window.top!==window) return;
 function pageCode(){
 const NT='https://ntfy.sh';
+if(window.__lgNtfyRelais) return;
 const ofetch=window.fetch.bind(window);
-let fr=null, ready=false, q=[], wait={}, seq=0, nOk=0, nKo=0, last=null;
+let fr=null, ready=false, q=[], wait={}, seq=0, W0=Math.random().toString(36).slice(2,8), nOk=0, nKo=0, last=null;
 function mk(){ if(fr) return; fr=document.createElement('iframe'); fr.id='__lgNtfyRelais'; fr.style.display='none'; fr.src=NT+'/lg-relais'; (document.body||document.documentElement).appendChild(fr); }
 function send(m){ try{ fr.contentWindow.postMessage(m,NT); }catch(x){} }
-window.addEventListener('message',e=>{ if(e.origin!==NT) return; const d=e.data; if(!d||d.lgRelais!==1) return;
+window.addEventListener('message',e=>{ if(e.origin!==NT||!fr||e.source!==fr.contentWindow) return; const d=e.data; if(!d||d.lgRelais!==1) return;
   if(d.ready){ ready=true; const k=q; q=[]; k.forEach(send); return; }
   const w=wait[d.id]; if(w){ delete wait[d.id]; last=d.st; if(d.st>=200&&d.st<300) nOk++; else nKo++; w(d.st); } });
-function relay(u,h,b){ return new Promise(res=>{ const id=++seq; wait[id]=res;
+function relay(u,h,b){ return new Promise(res=>{ const id=W0+'-'+(++seq); wait[id]=res;
   setTimeout(()=>{ if(wait[id]){ delete wait[id]; nKo++; last=-2; res(-2); } },20000);
   const m={lgRelais:1,id,u,h,b}; mk(); if(ready) send(m); else q.push(m); }); }
 window.fetch=function(input,init){
@@ -51,8 +52,11 @@ window.fetch=function(input,init){
     } }catch(x){}
   return ofetch(input,init); };
 /* état lisible en console, sans rien révéler : __lgNtfyRelais.etat() */
-window.__lgNtfyRelais={ver:'1.1',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
+window.__lgNtfyRelais={ver:'1.2',etat:()=>({pret:ready,envoyes_ok:nOk,echecs:nKo,dernier_statut:last,en_attente:q.length+Object.keys(wait).length})};
 }
+/* 1.2 : lgcore/gescore peuvent tourner soit dans la page, soit dans le monde de Tampermonkey (chargeur via new Function) :
+   on pose le relais dans LES DEUX. */
+try{ pageCode(); }catch(x){}
 const sc=document.createElement('script'); sc.textContent='('+pageCode.toString()+')();';
 (document.head||document.documentElement).appendChild(sc); sc.remove();
 })();
