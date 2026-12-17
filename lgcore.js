@@ -119,8 +119,10 @@ function lgNtfyPost(h,b){ const f=window.__lgNtfyPost; return f?f('https://ntfy.
 /* 17/12 : les vraies alertes partent AUSSI sur lg_alertes (sujet leger suivi sur l'iPhone) ; laressourcerie inchange.
    Alerte = ouverture (statchg, sortie), prise (book), annulation (cancel, warn), pannes (auth, wd, r429, noblind). */
 const ALERTE=/^e=(auth|r429|wd|noblind|book|cancel|warn|statchg|sortie)(\s|$)/;
+function lgAlerte(title,human,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
+  lgNtfyPost(h,JSON.stringify({topic:'lg_alertes',title:ROLE+' : '+title+(DRY()?' (à blanc)':''),message:human,priority:(prio||2)})).catch(()=>{}); }catch(e){} }
 async function ntfy(title,human,tag,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
-  if(ALERTE.test(tag)) lgNtfyPost(h,JSON.stringify({topic:'lg_alertes',title:ROLE+' : '+title+(DRY()?' (à blanc)':''),message:human,priority:(prio||2)})).catch(()=>{});
+  if(ALERTE.test(tag)) lgAlerte(title,human,prio);
   await lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'La Gerbe – '+ROLE+' : '+title,message:human+'\n\n#lg '+tag+' p='+P_+' r='+ROLE+' t='+Date.now()+(DRY()?' dry=1':''),priority:(prio||2)})); }catch(e){} }
 W.ntfy=ntfy;
 /* abonnement : parse les messages #lg en objet g{e,d,n,...} et route vers W.onMsg (defini par le module) */
@@ -400,7 +402,9 @@ if(IS_OBS){
   /* 12/12 : mouvements conserves dans le navigateur d'obs1 (lgMov) -> survivent a un rechargement ; seances passees purgees, 200 max */
   W.mov=W.mov||[]; try{ const _td=new Date(); const _t=_td.getFullYear()+'-'+String(_td.getMonth()+1).padStart(2,'0')+'-'+String(_td.getDate()).padStart(2,'0');
     if(!W.mov.length) W.mov=(JSON.parse(LS.getItem('lgMov')||'[]')||[]).filter(m=>m&&m.d>=_t).slice(0,200); }catch(e){ W.mov=[]; }
-  const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; try{ LS.setItem('lgMov',JSON.stringify(W.mov)); }catch(e){} };
+  const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; try{ LS.setItem('lgMov',JSON.stringify(W.mov)); }catch(e){}
+    /* 17/12 (Marc) : chaque numero de l'horaire principal (14:00, 10:00 le samedi) libere ou pris -> alerte lg_alertes (obs1 seul) */
+    if(h===mainH(k)){ const dm=k.slice(8)+'/'+k.slice(5,7)+' '+h; lgAlerte((kind==='lib'?'LIBÉRÉ ':'pris ')+pad(n)+' · '+dm,'Créneau '+pad(n)+' du '+dm+(kind==='lib'?' libéré':' pris')+' (vu par obs1).',kind==='lib'?4:3); } };
   /* surveillance : lit la dispo des 4 horaires, suit les 01-05 vus, detecte le TOP (14:00 bookable) -> e=sortie (1x/date) */
   async function scan(dates){ const a=await slots(dates[0],dates[dates.length-1]); if(a.st!==200) return; ingest(a,dates); }
   /* ingest : traite une lecture (boucle 20 s OU lecture sentinelle ~1/s). Tout changement d'un horaire
