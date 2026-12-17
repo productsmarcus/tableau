@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.3
+// @version      1.7.4
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.3', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.4', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -69,7 +69,9 @@ function freeInfo(s,n){ if(!s) return {free:false,id:null}; const v=s.bookingPol
 /* 16/12 : ntfy.sh refuse (403) les envois partant d'une page lagerbe.org -> si le userscript « La Gerbe – relais ntfy »
    est installe, l'envoi passe par son iframe ntfy.sh (__lgNtfyPost) ; sinon envoi direct comme avant. */
 function lgNtfyPost(h,b){ const f=window.__lgNtfyPost; return f?f('https://ntfy.sh/',h,b):fetch('https://ntfy.sh/',{method:'POST',headers:h,body:b}); }
-function gntfy(msg,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
+/* 1.7.4 (17/12) : alerte=1 -> le message part AUSSI sur lg_alertes (sujet leger suivi sur l'iPhone) ; ges_creneaux inchange */
+function gntfy(msg,prio,alerte){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
+  if(alerte) lgNtfyPost(h,JSON.stringify({topic:'lg_alertes',title:'Gestion '+TAG,message:msg,priority:prio||3})).catch(()=>{});
   lgNtfyPost(h,JSON.stringify({topic:TOPIC,title:'Gestion '+TAG,message:msg,priority:prio||3})); }catch(e){} }
 
 /* ================= 1.6.3 : MES PLACES -> tableau (envoi a SENS UNIQUE) =================
@@ -158,7 +160,7 @@ function prendre(date,time,nums,mode,durMin){
               const won=await grab(date,time,n,fi.id);
               if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
-                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection) · '+(G.lastSteps||''),4);
+                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection) · '+(G.lastSteps||''),4,1);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
                 refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
@@ -203,7 +205,7 @@ function forcer(date,time,n,sec){
       vol--; if(!won){ if(tient===i) tient=0; return; }
       if(pris) return; pris=true; const secs=((Date.now()-t0)/1000).toFixed(2);
       for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
-      gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+i+' · '+secs+'s · '+(G.lastSteps||''),4);
+      gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+i+' · '+secs+'s · '+(G.lastSteps||''),4,1);
       status('✅ PRIS (tir forcé) créneau '+n+' · essai '+i); publierPlaces(); };
     try{ k=1; await essai(1);
       if(!pris && G.last429){ why='429 au 1er essai : quota atteint, tir NON lancé, n\'annule pas'; }
@@ -217,7 +219,7 @@ function forcer(date,time,n,sec){
         while(vol>0) await sleep(50);   /* laisse finir les essais en vol : l'un d'eux peut encore prendre */
         if(!pris && G.last429 && why.indexOf('429')<0) why='429 (quota) après '+k+' essais'; }
       if(!pris && job.stop) why='arrêté';
-      if(!pris){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4); status('⏹ tir forcé sans prise c'+n+' : '+why); }
+      if(!pris){ gntfy('TIR FORCÉ terminé SANS prise · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · '+why,4,1); status('⏹ tir forcé sans prise c'+n+' : '+why); }
     }catch(e){ status('erreur tir forcé : '+(e&&e.message)); }
     delete G.jobs[id]; refreshJobs(); })();
 }
@@ -231,8 +233,8 @@ async function annuler(date,time,n){
       && +String(x.bookedEntity.slot.resource.name).replace(/\D/g,'')===n );
     if(!b){ status('rien à annuler : créneau '+n+' du '+ddmm(date)+' '+time+' n\'est pas dans tes places'); gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · RIEN À ANNULER (pas détenu)',3); return; }
     const c=await P('/_api/bookings-service/v2/bookings/'+b.id+'/cancel',{bookingId:b.id,participantNotification:{notifyParticipants:false},revision:b.revision});
-    if(c.st===200){ gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ANNULÉ',3); status('✅ ANNULÉ créneau '+n+' ('+ddmm(date)+' '+time+')'); publierPlaces(); }
-    else { gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ÉCHEC ANNULATION ('+c.st+')',4); status('⚠️ échec annulation ('+c.st+') : à faire à la main'); }
+    if(c.st===200){ gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ANNULÉ',3,1); status('✅ ANNULÉ créneau '+n+' ('+ddmm(date)+' '+time+')'); publierPlaces(); }
+    else { gntfy(TAG+' · '+ddmm(date)+' '+time+' · créneau '+n+' · ÉCHEC ANNULATION ('+c.st+')',4,1); status('⚠️ échec annulation ('+c.st+') : à faire à la main'); }
   }catch(e){ status('erreur annuler : '+(e&&e.message)); }
 }
 
@@ -312,13 +314,13 @@ async function autoRun(date,time,openAt){ const L='AUTO-LIB · '+ddmm(date)+' '+
   setTimeout(publierPlaces,Math.max(0,G.holdPub-Date.now())+2000);
   try{
     const ns=await placesAt(date,time);
-    if(!ns){ gntfy(L+'lecture de mes places impossible → rien fait, à faire à la main',4); return; }
+    if(!ns){ gntfy(L+'lecture de mes places impossible → rien fait, à faire à la main',4,1); return; }
     if(!ns.includes(1)){ gntfy(L+'Nathalie n\'a pas le 1 (places : '+(ns.join(', ')||'aucune')+') → rien en automatique, répartition à la main',4); return; }
     const extra=ns.filter(n=>GARDIEN[n]);
     if(!extra.length){ gntfy(L+'places '+ns.join(', ')+' → aucun doublon à libérer',3); return; }
     gntfy(L+'places '+ns.join(', ')+' → garde le 1, libère '+extra.join(' puis '),4);
     for(const n of extra){ if(!autoOn()||G.stopped){ gntfy(L+'interrompu (autolib coupé)',4); return; } await autoXfer(date,time,n,L); }
-  }catch(e){ gntfy(L+'erreur '+(e&&e.message)+' → à vérifier à la main',4); } }
+  }catch(e){ gntfy(L+'erreur '+(e&&e.message)+' → à vérifier à la main',4,1); } }
 function autoCmd(arg){
   if(TAG!=='nat'){ status('autolib : réservé à gesnat'); return; }
   if(arg==='on'){ LS.setItem(AUTO_KEY,'1'); gntfy('AUTO-LIB activée · '+TAG+' · garde le 1, libère 2 → geslal et 3 → gestho (veille du gardien requise), seulement si Nathalie a le 1',3); status('libération auto : ACTIVÉE (il faut une veille « prendre … 1 » sur la séance)'); }

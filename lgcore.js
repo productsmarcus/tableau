@@ -116,7 +116,11 @@ W.quotaOK=quotaOK; W.hrN=hrN;
 function lgNtfyPost(h,b){ const f=window.__lgNtfyPost; return f?f('https://ntfy.sh/',h,b):fetch('https://ntfy.sh/',{method:'POST',headers:h,body:b}); }
 
 /* ---- ntfy : publication (#lg) + abonnement SSE (canal cross-profils) ---- */
+/* 17/12 : les vraies alertes partent AUSSI sur lg_alertes (sujet leger suivi sur l'iPhone) ; laressourcerie inchange.
+   Alerte = ouverture (statchg, sortie), prise (book), annulation (cancel, warn), pannes (auth, wd, r429, noblind). */
+const ALERTE=/^e=(auth|r429|wd|noblind|book|cancel|warn|statchg|sortie)(\s|$)/;
 async function ntfy(title,human,tag,prio){ try{ const h={'Content-Type':'application/json'}; const k=LS.getItem('lgNtfyTok'); if(k) h.Authorization='Bearer '+k.trim();
+  if(ALERTE.test(tag)) lgNtfyPost(h,JSON.stringify({topic:'lg_alertes',title:ROLE+' : '+title+(DRY()?' (à blanc)':''),message:human,priority:(prio||2)})).catch(()=>{});
   await lgNtfyPost(h,JSON.stringify({topic:'laressourcerie',title:'La Gerbe – '+ROLE+' : '+title,message:human+'\n\n#lg '+tag+' p='+P_+' r='+ROLE+' t='+Date.now()+(DRY()?' dry=1':''),priority:(prio||2)})); }catch(e){} }
 W.ntfy=ntfy;
 /* abonnement : parse les messages #lg en objet g{e,d,n,...} et route vers W.onMsg (defini par le module) */
