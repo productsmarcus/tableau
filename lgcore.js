@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1i';
+const VER='core1j';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -158,6 +158,25 @@ function allSlotsOf(a,k){ const r={}; HRS(k).forEach(h=>{ r[h]=((a.j&&a.j.timeSl
 let RID={}; try{ RID=JSON.parse(LS.getItem('lgResIds')||'{}'); }catch(e){}
 function learnIds(a){ let ch=0; ((a.j&&a.j.timeSlots)||[]).forEach(s=>(s.availableResources||[]).flatMap(g=>g.resources||[]).forEach(r=>{ const n=+String(r.name||'').replace(/\D/g,''); if(n&&r.id&&RID[n]!==r.id){ RID[n]=r.id; ch=1; } })); if(ch) try{ LS.setItem('lgResIds',JSON.stringify(RID)); }catch(e){} }
 W.slots=slots; W.slot7=slot7; W.mainSlot=mainSlot; W.mainH=mainH; W.freeNums=freeNums; W.learnIds=learnIds; W.rid=RID;
+/* 18/12 (Marc) : DATE EN ATTENTE (J-7 passe sans sortie vue) -> un numero qui apparait sur le 14:00 est-il la SORTIE ou une LIBERATION ?
+   Remplace le seuil des 6 libres (une reouverture a la main publie les numeros UN PAR UN). Compare la lecture recue au releve
+   precedent de la meme date (pvs), sans requete en plus. 1) l'equipe tient une resa sur ce 14:00 -> liberation ;
+   2) >= 2 numeros apparus d'un coup sur le 14:00 -> sortie ; 3) un numero apparu sur le 14:00 apparait aussi sur 14:15/14:30/14:45
+   au meme releve -> sortie (vu le 16/12 : chaque numero publie sur les 4 horaires a la fois) ; 4) sinon liberation.
+   Garde-fou lecture ratee : une date qui passe d'un coup a 4 horaires absents doit etre vue 2 fois de suite.
+   Rejoue sur les releves archives des 15-16/12 : 23/12 reconnu des le 1er numero, 0 fausse sortie. Retour : null (rien de nouveau), 'lib', 'sortie2', 'sortie3'. */
+function sortieLate(k,a,pvs,teamHas){ const c=pvs._c||(pvs._c={}); if(c[k]&&c[k].a===a) return c[k].r; const r=_sortieLate(k,a,pvs,teamHas); c[k]={a,r}; return r; }
+function _sortieLate(k,a,pvs,teamHas){ const all=allSlotsOf(a,k), cur={}, H=HRS(k); H.forEach(h=>{ cur[h]=all[h]?new Set(freeNums(all[h])):null; });
+  const pv=pvs[k], g=pvs._g||(pvs._g={});
+  if(pv && H.every(h=>cur[h]===null) && H.some(h=>pv[h]&&pv[h].size)){ g[k]=(g[k]||0)+1; if(g[k]<2) return null; } else g[k]=0;
+  pvs[k]=cur; if(!pv) return null;
+  const h0=mainH(k), c0=cur[h0]||new Set(), p0=pv[h0]||new Set();
+  const nouv=[...c0].filter(n=>!p0.has(n)); if(!nouv.length) return null;
+  if(teamHas) return 'lib';
+  if(nouv.length>=2) return 'sortie2';
+  if(nouv.some(n=>H.some(h=>h!==h0&&cur[h]&&cur[h].has(n)&&!(pv[h]&&pv[h].has(n))))) return 'sortie3';
+  return 'lib'; }
+const isSortie=r=>!!r&&r.indexOf('sortie')===0;
 
 /* ---- RELOAD AUTONOME (anti-zombie), gere par le CODE, avec gardes --------
    Objectif : chaque onglet se recharge pour toujours tourner le dernier code, MAIS
@@ -210,7 +229,7 @@ if(!IS_OBS){
   const within24h= k=>{ try{ return Date.now()>=seanceTs(k)-86400000; }catch(e){ return false; } };
   const OPENW=[2,3,4,6];
   /* positions d'equipe (tp) : qui tient quels numeros (alimente par les diffusions ntfy + mes prises) */
-  W.tp={}; W.have={}; W.done={}; W.openSig={}; W.rl={};
+  W.tp={}; W.have={}; W.done={}; W.openSig={}; W.rl={}; W.pv={};
   const tSet=(k,p,arr)=>{ (W.tp[k]=W.tp[k]||{})[p]=new Set((arr||[]).filter(x=>x>=1&&x<=TOPN)); };
   const tAdd=(k,p,n)=>{ ((W.tp[k]=W.tp[k]||{})[p]=(W.tp[k][p]||new Set())).add(+n); };
   const tHeld=(k,n)=>Object.values(W.tp[k]||{}).some(s=>s.has(+n));
@@ -239,6 +258,7 @@ if(!IS_OBS){
       if(within24h(k)) return 'end';
       const A=ANT(k,S,n); if(!A&&!S.free.includes(n)) return 'end';
       tries++; const t1=Date.now();
+      if(tries===1&&S.openAt&&!S.t1c){ S.t1c=t1; L('1er essai '+pad(n)+' a +'+(t1-S.openAt)+' ms de la sortie'+(DRY()?' (a blanc)':'')); }   /* 18/12 : mesure sortie vue -> 1er create */
       if(DRY()){ await sleep(1000); if((A||S.free.includes(n))&&!(S.drySeen&&S.drySeen[n])){ (S.drySeen=S.drySeen||{})[n]=1; L('A BLANC : aurait tire sur '+pad(n)+' ('+k+')'); } continue; }
       const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb,'create'); const it=c.j&&c.j.results&&c.j.results[0]; const ok=c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id;
       if(!ok){ if(c.st===429){ noBlind(k); bo=BO(bo); await sleep(bo); continue; } bo=0; if(A||S.free.includes(n)) await sleep(A?150:300); else { const e2=Date.now()+2000; while(Date.now()<e2&&!S.free.includes(n)&&!S.stop&&!W.stopped&&!tHas(k,n)) await sleep(50); } continue; }
@@ -260,7 +280,7 @@ if(!IS_OBS){
     if(c.st===200){ L('ANNULE '+pad(n)+' du '+k); W.mine[k]=(W.mine[k]||[]).filter(x=>x.n!==+n); if(W.tp[k]&&W.tp[k][P_]) W.tp[k][P_].delete(+n); ntfy('annule',PNAME+' a annule le Creneau '+pad(n)+' du '+k+'.','e=cancel d='+k+' n='+n,3); return true; }
     L('annulation '+pad(n)+' echec ('+c.st+')'); ntfy('a annuler a la main',PNAME+' : le Creneau '+pad(n)+' du '+k+' n\'a pas pu etre annule ('+c.st+').','e=warn d='+k+' n='+n,4); return false; }
   /* la ligne 14:00 s'ouvre (vue ou signalee) -> fenetre de tir */
-  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=S.openAt+TIRMAX;   /* fin du tir 3 min apres l'ouverture (phase repartition manuelle ; avant : 10 min) */ L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k,3); }
+  function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=S.openAt+TIRMAX;   /* fin du tir 3 min apres l'ouverture (phase repartition manuelle ; avant : 10 min) */ L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k+(S.why?' w='+S.why:''),3); }
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
   async function fire(k,S){ S.until=S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+NS());
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
@@ -349,13 +369,19 @@ if(!IS_OBS){
       const {act,a,late}=await watchSet();
       if(!act.length){ bar('aucune seance a surveiller'); await sleep(30000); continue; }
       const nw=Date.now();
-      const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; return !!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline)
-        && (!late.includes(k) || (s.free||[]).length>=LATEMIN); };   /* date en attente : une VRAIE ouverture montre beaucoup de numeros libres ; 1-2 libres = desistement sur une seance complete que ce profil n'a pas vue sortir -> pas de tir */
+      const teamHas=k=>Object.values(W.tp[k]||{}).some(x=>x&&x.size>0) || (W.mine[k]||[]).length>0;
+      const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; const op=!!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline);
+        if(!late.includes(k)) return op;
+        /* 18/12 : date en attente -> regles sortieLate (avant : >= LATEMIN libres a la fois) ; appelee a CHAQUE lecture pour garder le releve precedent */
+        const r=(a&&a.st===200)?sortieLate(k,a,W.pv,teamHas(k)):null; if(r) L('date en attente '+k+' : numero apparu -> '+r);
+        if(op&&isSortie(r)){ S_of(k).why=r; return true; } return false; };
       /* une date est-elle PRETE a tirer ? (sortie vue / signalee / fenetre d'anticipation de son heure notee) */
       let fired=false;
       for(const k of act){ const S=S_of(k); S.stop=false; const w0=S.win0-120000;
-        const ready = openNow(k) || (W.openSig[k]>nw-300000) || (nw>=w0 && nw<S.win0+ANTMAX);
-        if(ready){ await fire(k,S);                       /* TIR d'UNE seule date a la fois (CDC point 3) */
+        const on=openNow(k);
+        const ready = on || (W.openSig[k]>nw-300000) || (nw>=w0 && nw<S.win0+ANTMAX);
+        if(ready){ if(on&&!S.openAt){ const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; opened(k,S,'vue'+(S.why?' '+S.why:'')); }   /* 18/12 : depart direct avec la lecture qui a vu la sortie (l'aveugle part sans attendre une 2e lecture) */
+          await fire(k,S);                       /* TIR d'UNE seule date a la fois (CDC point 3) */
           if(S.openAt||within24h(k)){ W.done[k]=1; if(W.armReloadAfterSeance) W.armReloadAfterSeance(); }   /* done seulement si sortie traitee ou trop tard */
           fired=true; break; } }
       if(fired){ await sleep(500); continue; }            /* apres un tir, on re-evalue vite l'AUTRE date */
@@ -379,8 +405,9 @@ if(IS_OBS){
   const openMsOf=k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;
   const team={};    /* team[k]={N:Set,L:Set,T:Set} depuis e=mine/e=book/e=cancel */
   const S={};       /* S[k]={s7,seen:{},topSent,openAt,repDone,five} etat par date */
-  W.obx={team,S}; W._armed={}; W._repActive=false;
+  W.obx={team,S}; W._armed={}; W._repActive=false; W.pvo={};
   const teamNums=(k,p)=>[...((team[k]&&team[k][p])||[])];
+  const teamHasO=k=>['N','L','T'].some(p=>teamNums(k,p).length>0);
   const ensure=k=>{ team[k]=team[k]||{N:new Set(),L:new Set(),T:new Set()}; return team[k]; };
   /* 12/12 : tout changement des places de l'equipe -> W._moved -> tableau mis a jour tout de suite (avant : jusqu'a 5 min apres un rechargement d'obs1) */
   const _tk=(k,p)=>[...((team[k]&&team[k][p])||[])].sort().join('.');
@@ -433,7 +460,8 @@ if(IS_OBS){
       }
       const s7=st.slots[mainH(k)]||{present:false}; st.s7=s7;
       if(s7.present&&s7.free) s7.free.forEach(n=>{ if(n>=1&&n<=5&&!st.seen[n]) st.seen[n]=now; });
-      if(s7.bookable&&!st.topSent&&!(ymd(new Date(openMsOf(k)))<ymd(new Date())&&(s7.free||[]).length<6)){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k,4); }
+      const sl=sortieLate(k,a,W.pvo,teamHasO(k));   /* 18/12 : regles date en attente (avant : < 6 libres = pas une sortie) */
+      if(s7.bookable&&!st.topSent&&!(ymd(new Date(openMsOf(k)))<ymd(new Date())&&!isSortie(sl))){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k,4); }
     } }
   /* cerveau repartition : N>L>T (plus petit d'abord), surplus annule ; transfert arme-puis-libere */
   async function repartition(k){ const st=S[k]; if(!st||st.repDone) return; st.repDone=true; W._repActive=true;
@@ -545,7 +573,7 @@ if(IS_OBS){
       if(rd.length){ const a=await slots(rd[0],rd[rd.length-1]); if(a&&a.st===429) bk=5000; if(a.st===200){ learnIds(a); const now=Date.now();
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
-          const lateK=ymd(new Date(openMsOf(k)))<ymd(new Date());   /* (dates sorties avant lateFrom : hors watchedDates, donc jamais ici) */ if(lateK&&s7.bookable&&(s7.free||[]).length<6) continue;   /* date en attente : 1-2 libres = desistement, pas une ouverture */
+          const lateK=ymd(new Date(openMsOf(k)))<ymd(new Date());   /* (dates sorties avant lateFrom : hors watchedDates, donc jamais ici) */ const sl=sortieLate(k,a,W.pvo,teamHasO(k)); if(lateK&&s7.bookable&&!isSortie(sl)) continue;   /* date en attente : 1-2 libres = desistement, pas une ouverture */
           if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
         ingest(a,rd); checkStatus(w);
         if(W._moved&&Date.now()-(W._lastSnap||0)>=2000){ W._moved=false; snapshot(); } } }   /* mouvement -> tableau a jour (au plus 1 envoi / 2 s) */
