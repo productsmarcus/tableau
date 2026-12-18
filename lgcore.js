@@ -162,9 +162,10 @@ W.slots=slots; W.slot7=slot7; W.mainSlot=mainSlot; W.mainH=mainH; W.freeNums=fre
    Remplace le seuil des 6 libres (une reouverture a la main publie les numeros UN PAR UN). Compare la lecture recue au releve
    precedent de la meme date (pvs), sans requete en plus. 1) l'equipe tient une resa sur ce 14:00 -> liberation ;
    2) >= 2 numeros apparus d'un coup sur le 14:00 -> sortie ; 3) un numero apparu sur le 14:00 apparait aussi sur 14:15/14:30/14:45
-   au meme releve -> sortie (vu le 16/12 : chaque numero publie sur les 4 horaires a la fois) ; 4) sinon liberation.
+   au meme releve -> sortie (vu le 16/12 : chaque numero publie sur les 4 horaires a la fois) ; 4) sinon sortie aussi (sortie1) :
+   l'equipe n'a rien sur ce 14:00 (2 et 3 servent a tracer la regle dans e=open w=).
    Garde-fou lecture ratee : une date qui passe d'un coup a 4 horaires absents doit etre vue 2 fois de suite.
-   Rejoue sur les releves archives des 15-16/12 : 23/12 reconnu des le 1er numero, 0 fausse sortie. Retour : null (rien de nouveau), 'lib', 'sortie2', 'sortie3'. */
+   Rejoue sur les releves archives des 15-16/12 : 23/12 reconnu des le 1er numero, 0 fausse sortie. Retour : null (rien de nouveau), 'lib', 'sortie1', 'sortie2', 'sortie3'. */
 function sortieLate(k,a,pvs,teamHas){ const c=pvs._c||(pvs._c={}); if(c[k]&&c[k].a===a) return c[k].r; const r=_sortieLate(k,a,pvs,teamHas); c[k]={a,r}; return r; }
 function _sortieLate(k,a,pvs,teamHas){ const all=allSlotsOf(a,k), cur={}, H=HRS(k); H.forEach(h=>{ cur[h]=all[h]?new Set(freeNums(all[h])):null; });
   const pv=pvs[k], g=pvs._g||(pvs._g={});
@@ -175,7 +176,7 @@ function _sortieLate(k,a,pvs,teamHas){ const all=allSlotsOf(a,k), cur={}, H=HRS(
   if(teamHas) return 'lib';
   if(nouv.length>=2) return 'sortie2';
   if(nouv.some(n=>H.some(h=>h!==h0&&cur[h]&&cur[h].has(n)&&!(pv[h]&&pv[h].has(n))))) return 'sortie3';
-  return 'lib'; }
+  return 'sortie1'; }   /* 18/12 (Marc) : personne de l'equipe n'a de resa sur ce 14:00 -> la seance n'est pas encore sortie -> 1 seul numero suffit */
 const isSortie=r=>!!r&&r.indexOf('sortie')===0;
 
 /* ---- RELOAD AUTONOME (anti-zombie), gere par le CODE, avec gardes --------
@@ -373,6 +374,7 @@ if(!IS_OBS){
       const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; const op=!!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline);
         if(!late.includes(k)) return op;
         /* 18/12 : date en attente -> regles sortieLate (avant : >= LATEMIN libres a la fois) ; appelee a CHAQUE lecture pour garder le releve precedent */
+        if(!W.rmLate) W.rmLate={}; if(!W.rmLate[k]){ W.rmLate[k]=1; readMine(k).catch(()=>{}); }   /* 18/12 : mes places sur la date en attente connues des le F5 (regle 1) */
         const r=(a&&a.st===200)?sortieLate(k,a,W.pv,teamHas(k)):null; if(r) L('date en attente '+k+' : numero apparu -> '+r);
         if(op&&isSortie(r)){ S_of(k).why=r; return true; } return false; };
       /* une date est-elle PRETE a tirer ? (sortie vue / signalee / fenetre d'anticipation de son heure notee) */
