@@ -54,7 +54,7 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:4px 12px 20px}
 </div>
 <div class="pageinfo">📅 <b>Créneaux disponibles</b> — l'état réel des créneaux (libres / pris) sur tous les horaires, lu par obs1. Pour voir qui attrape quoi pendant la sortie, va sur le <a href="./">🏁 Tableau de bord</a>.</div>
 <main id="days"><div class="empty">En attente du premier relevé du profil observateur…</div></main>
-<section class="mv"><div class="mvw"><div class="box"><h2>Derniers mouvements (<span id="mvc">0</span>)<span id="mvf" style="font-weight:400;font-size:12px;margin-left:8px"></span></h2><div class="r hd"><div>heure</div><div>🟨 libéré</div><div>🟥 pris</div></div><div id="mvl" style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch"><div class="none">aucun mouvement reçu</div></div></div><div class="box"><h2>Activité par séance</h2><table class="st2"><thead><tr><th>Séance</th><th>🟨 libérés</th><th>🟥 pris</th></tr></thead><tbody id="stb"></tbody></table><div class="stn">Numéros vus libérés ou pris par d'autres usagers, d'après les relevés de l'observateur (tous horaires de la séance).</div></div></div></section>
+<section class="mv"><div class="mvw"><div class="box"><h2>Mouvements sur 7 jours (<span id="mvc">0</span>)<span id="mvf" style="font-weight:400;font-size:12px;margin-left:8px"></span></h2><div class="r hd"><div>heure</div><div>🟨 libéré</div><div>🟥 pris</div></div><div id="mvl" style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch"><div class="none">aucun mouvement reçu</div></div></div><div class="box"><h2>Activité par séance</h2><table class="st2"><thead><tr><th>Séance</th><th>🟨 libérés</th><th>🟥 pris</th></tr></thead><tbody id="stb"></tbody></table><div class="stn">Numéros vus libérés ou pris par d'autres usagers, d'après les relevés de l'observateur (tous horaires de la séance).</div></div></div></section>
 <footer>Relevé en continu par le profil observateur (obs1), publié quand quelque chose change et au moins toutes les 5 minutes. Places N / L / T : relevées en direct par obs1.</footer>
 <script>
 "use strict";
@@ -72,11 +72,13 @@ try{ MV=JSON.parse(localStorage.getItem('lgDispoMv')||'[]')||[]; }catch(e){ MV=[
 
 function addMv(inc){ const seen=new Set(MV.map(m=>m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k)); let add=0;
   inc.forEach(m=>{ const key=m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k; if(m.t&&!seen.has(key)){ seen.add(key); MV.push(m); add++; } });
-  MV.sort((a,b)=>b.t-a.t); if(MV.length>200) MV.length=200; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} return add; }
+  const lim=Date.now()-8*864e5; MV=MV.filter(m=>m.t>=lim); MV.sort((a,b)=>b.t-a.t); if(MV.length>1500) MV.length=1500; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} return add; }
 const todayK=()=>{ const td=new Date(); return td.getFullYear()+"-"+pad(td.getMonth()+1)+"-"+pad(td.getDate()); };
 /* 19/12 : archive git des mouvements (replays/moves/<seance>.json, remplie par l'archiveur depuis les snapshots d'obs1)
    chargee a l'ouverture -> les mouvements vus pendant que la page etait fermee (la nuit) apparaissent. Une lecture par seance et par connexion. */
-let ARCH=new Set();
+let ARCH=new Set(); const WEEK=7*864e5;
+/* seances dont des mouvements peuvent tomber dans la semaine glissante : de J-7 a J+8 (une seance sort 7 jours avant) */
+function weekArch(){ const t0=new Date(); for(let i=-7;i<=8;i++){ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPEN[d.getDay()]) loadArch(d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())); } }
 function loadArch(d){ if(!/^\d{4}-\d\d-\d\d$/.test(d||"")||ARCH.has(d)) return; ARCH.add(d);
   fetch("replays/moves/"+d+".json",{cache:"no-store"}).then(r=>r.ok?r.json():[]).then(a=>{
     const inc=[]; (Array.isArray(a)?a:[]).forEach(m=>(Array.isArray(m.n)?m.n:[m.n]).forEach(n=>inc.push({t:m.t,d:m.d||d,h:m.h,k:m.k==="lib"?"lib":"pri",n:+n})));
@@ -105,7 +107,7 @@ function applySnap(snap){
   prev=cur; cur={t:snap.t,by:"obs1",days}; places=pl; acts=ac;
   { const inc=(snap.mv||[]).map(e=>Array.isArray(e)?({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}):({t:e.t,d:e.d,h:e.h,k:(e.c==='lib'?'lib':'pri'),n:e.n}));   /* obs1 envoie des objets {t,d,h,n,c:'pris'|'lib'} */
     addMv(inc); }
-  snapAt=Date.now(); days.forEach(z=>loadArch(z.d)); loadArch(todayK());
+  snapAt=Date.now(); days.forEach(z=>loadArch(z.d)); weekArch();
 }
 /* 13/12 soir : places de l'equipe lues DIRECTEMENT sur les messages #lg e=mine / e=book / e=cancel (tireurs lgcore et gescore).
    TM[date][p]={t, h:{"14:00":[n..], "14:45":[n..]}}  p = N|L|T.  Horaire principal = champ o= ; autres horaires = champ x= (HHMM-n.n/HHMM-n), si present.
@@ -162,15 +164,15 @@ function render(){ renderIdle();
 }
 window.setMvf=d=>{ MVF=(MVF===d)?null:d; render(); };
 
-function renderMoves(){ const shown=new Set(cur.days.map(z=>z.d)); const tk=todayK(); MV.forEach(m=>{ if(m.d>=tk) shown.add(m.d); });   /* 19/12 : la seance du jour reste listee apres sa sortie de la grille (2 h avant) */
-  if(MVF&&!shown.has(MVF)) MVF=null;
-  const L=MV.filter(m=>shown.has(m.d)&&(!MVF||m.d===MVF)).slice().sort((a,b)=>a.t-b.t).reverse();
-  $("mvc").textContent=MV.length;
+function renderMoves(){ const shown=new Set(cur.days.map(z=>z.d)); if(MVF&&!shown.has(MVF)) MVF=null;
+  const lim=Date.now()-WEEK;   /* 19/12 : semaine glissante, toutes seances (passees comprises) */
+  const L=MV.filter(m=>m.t>=lim&&(!MVF||m.d===MVF)).slice().sort((a,b)=>a.t-b.t).reverse();
+  $("mvc").textContent=L.length;
   $("mvf").innerHTML=MVF?`· filtre ${dfr(MVF)} <a href="#" onclick="window.setMvf(null);return false" style="color:#fde68a">✕</a>`:"· touche une date pour filtrer";
   if(!L.length){ $("mvl").innerHTML='<div class="none">aucun mouvement pour ces séances</div>'; return; }
   const tday=new Date().toDateString(); const tf=t=>{ const d=new Date(t); return d.toDateString()===tday?d.toLocaleTimeString("fr-FR"):d.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); };
   const txt=m=>dfr(m.d).replace(".","")+" "+m.h+" · <b>"+pad(m.n)+"</b>";
-  $("mvl").innerHTML=L.slice(0,200).map(m=>`<div class="r"><div class="tm">${tf(m.t)}</div><div class="${m.k==="lib"?"lib":""}">${m.k==="lib"?txt(m):""}</div><div class="${m.k==="pri"?"pri":""}">${m.k==="pri"?txt(m):""}</div></div>`).join("");
+  $("mvl").innerHTML=L.map(m=>`<div class="r"><div class="tm">${tf(m.t)}</div><div class="${m.k==="lib"?"lib":""}">${m.k==="lib"?txt(m):""}</div><div class="${m.k==="pri"?"pri":""}">${m.k==="pri"?txt(m):""}</div></div>`).join("");
 }
 function renderStats(){ const el=$("stb"); if(!el) return; const ds=cur.days.map(z=>z.d);
   if(!ds.length){ el.innerHTML='<tr><td colspan="3" style="color:var(--mute)">–</td></tr>'; return; }
