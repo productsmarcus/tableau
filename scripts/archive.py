@@ -49,7 +49,8 @@ def main():
     msgs.sort(key=lambda m: m["time"])
 
     os.makedirs(OUT, exist_ok=True)
-    archive_moves(msgs)     # replays/moves/<date>.json : historique des créneaux (grille dispo)
+    archive_moves(msgs)     # ancien relevé laressourcerie-dispo (muet depuis le 09/12)
+    archive_snapmoves(msgs) # replays/moves/<date>.json : mouvements pris dans les snapshots d'obs1
     archive_feed(msgs)      # replays/feed/<date>.json : amorçage du tableau en direct
     return 0
 
@@ -143,6 +144,40 @@ def archive_moves(msgs):
         with open(lastp, "w", encoding="utf-8") as f:
             json.dump(prev, f, ensure_ascii=False, separators=(",", ":"))
     return changed
+
+
+def archive_snapmoves(msgs):
+    """Mouvements lus par obs1 (liste mv des messages « obs1 snapshot » sur laressourcerie).
+    Chaque snapshot porte les 25 derniers : en les cumulant on retrouve tout, nuit comprise."""
+    os.makedirs(MOVES, exist_ok=True)
+    new = {}
+    for m in msgs:
+        if m["topic"] != "laressourcerie" or not (m["message"] or "").startswith("#lgsnap "):
+            continue
+        try:
+            snap = json.loads(m["message"][8:])
+        except Exception:
+            continue
+        for e in snap.get("mv") or []:
+            if isinstance(e, list):
+                e = {"t": e[0], "d": e[1], "h": e[2], "n": e[3], "c": "lib" if e[4] == "l" else "pris"}
+            if not (e.get("t") and DATE_RE.match(e.get("d") or "")):
+                continue
+            k = "lib" if e.get("c") == "lib" else "pri"
+            new.setdefault(e["d"], {})[(e["t"], e["h"], k, e["n"])] = {"t": e["t"], "d": e["d"], "h": e["h"], "k": k, "n": [e["n"]]}
+    for d, mv in new.items():
+        path = os.path.join(MOVES, d + ".json")
+        old = []
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                old = json.load(f)
+        have = {(m["t"], m["h"], m["k"], n) for m in old for n in m["n"]}
+        add = [m for key, m in mv.items() if key not in have]
+        if add:
+            allm = sorted(old + add, key=lambda m: m["t"])[-MOVES_CAP:]
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(allm, f, ensure_ascii=False, separators=(",", ":"))
+            print("mouvements obs1", d, "+", len(add))
 
 
 # ===== Fil des messages des profils, un fichier par séance visée : replays/feed/<date>.json =====
