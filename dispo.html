@@ -70,6 +70,18 @@ let cur=null, prev=null, places={}, acts={}, MV=[], MVF=null, es=null, snapAt=0;
 /* 12/12 : historique des mouvements cumule dans ce navigateur (200 derniers, plus recent en haut) ; obs1 n'envoie que les plus recents */
 try{ MV=JSON.parse(localStorage.getItem('lgDispoMv')||'[]')||[]; }catch(e){ MV=[]; }
 
+function addMv(inc){ const seen=new Set(MV.map(m=>m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k)); let add=0;
+  inc.forEach(m=>{ const key=m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k; if(m.t&&!seen.has(key)){ seen.add(key); MV.push(m); add++; } });
+  MV.sort((a,b)=>b.t-a.t); if(MV.length>200) MV.length=200; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} return add; }
+const todayK=()=>{ const td=new Date(); return td.getFullYear()+"-"+pad(td.getMonth()+1)+"-"+pad(td.getDate()); };
+/* 19/12 : archive git des mouvements (replays/moves/<seance>.json, remplie par l'archiveur depuis les snapshots d'obs1)
+   chargee a l'ouverture -> les mouvements vus pendant que la page etait fermee (la nuit) apparaissent. Une lecture par seance et par connexion. */
+let ARCH=new Set();
+function loadArch(d){ if(!/^\d{4}-\d\d-\d\d$/.test(d||"")||ARCH.has(d)) return; ARCH.add(d);
+  fetch("replays/moves/"+d+".json",{cache:"no-store"}).then(r=>r.ok?r.json():[]).then(a=>{
+    const inc=[]; (Array.isArray(a)?a:[]).forEach(m=>(Array.isArray(m.n)?m.n:[m.n]).forEach(n=>inc.push({t:m.t,d:m.d||d,h:m.h,k:m.k==="lib"?"lib":"pri",n:+n})));
+    if(addMv(inc)) render(); }).catch(()=>{}); }
+
 /* instantané compact d'obs1 -> structures de rendu */
 function applySnap(snap){
   const days=[]; const pl={}, ac={};
@@ -92,9 +104,8 @@ function applySnap(snap){
   });
   prev=cur; cur={t:snap.t,by:"obs1",days}; places=pl; acts=ac;
   { const inc=(snap.mv||[]).map(e=>Array.isArray(e)?({t:e[0],d:e[1],h:e[2],k:(e[4]==='l'?'lib':'pri'),n:e[3]}):({t:e.t,d:e.d,h:e.h,k:(e.c==='lib'?'lib':'pri'),n:e.n}));   /* obs1 envoie des objets {t,d,h,n,c:'pris'|'lib'} */
-    const seen=new Set(MV.map(m=>m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k)); inc.forEach(m=>{ const key=m.t+'|'+m.d+'|'+m.h+'|'+m.n+'|'+m.k; if(m.t&&!seen.has(key)){ seen.add(key); MV.push(m); } });
-    MV.sort((a,b)=>b.t-a.t); if(MV.length>200) MV.length=200; try{ localStorage.setItem('lgDispoMv',JSON.stringify(MV)); }catch(e){} }
-  snapAt=Date.now();
+    addMv(inc); }
+  snapAt=Date.now(); days.forEach(z=>loadArch(z.d)); loadArch(todayK());
 }
 /* 13/12 soir : places de l'equipe lues DIRECTEMENT sur les messages #lg e=mine / e=book / e=cancel (tireurs lgcore et gescore).
    TM[date][p]={t, h:{"14:00":[n..], "14:45":[n..]}}  p = N|L|T.  Horaire principal = champ o= ; autres horaires = champ x= (HHMM-n.n/HHMM-n), si present.
@@ -151,7 +162,8 @@ function render(){ renderIdle();
 }
 window.setMvf=d=>{ MVF=(MVF===d)?null:d; render(); };
 
-function renderMoves(){ const shown=new Set(cur.days.map(z=>z.d)); if(MVF&&!shown.has(MVF)) MVF=null;
+function renderMoves(){ const shown=new Set(cur.days.map(z=>z.d)); const tk=todayK(); MV.forEach(m=>{ if(m.d>=tk) shown.add(m.d); });   /* 19/12 : la seance du jour reste listee apres sa sortie de la grille (2 h avant) */
+  if(MVF&&!shown.has(MVF)) MVF=null;
   const L=MV.filter(m=>shown.has(m.d)&&(!MVF||m.d===MVF)).slice().sort((a,b)=>a.t-b.t).reverse();
   $("mvc").textContent=MV.length;
   $("mvf").innerHTML=MVF?`· filtre ${dfr(MVF)} <a href="#" onclick="window.setMvf(null);return false" style="color:#fde68a">✕</a>`:"· touche une date pour filtrer";
@@ -175,7 +187,7 @@ function handle(m){ if(!m||m.event!=="message") return; const s=String(m.message
   const lg=s.match(/#lg ([^\n]+)/); if(lg){ const g={}; lg[1].split(" ").forEach(kv=>{ const i=kv.indexOf("="); if(i>0) g[kv.slice(0,i)]=kv.slice(i+1); }); if(!g.t) g.t=String((m.time||0)*1000); if(onTeam(g)) render(); return; }
   const mm=s.match(/#lgsnap ([\s\S]+)/); if(!mm) return;
   try{ const snap=JSON.parse(mm[1]); applySnap(snap); render(); }catch(e){} }
-function connect(){ try{ if(es) es.close(); }catch(e){}
+function connect(){ try{ if(es) es.close(); }catch(e){} ARCH=new Set();
   es=new EventSource("https://ntfy.sh/laressourcerie/sse?since=15m");
   es.onopen=()=>{$("cdot").className="dot"; $("cstat").textContent="en direct";};
   es.onmessage=e=>{try{handle(JSON.parse(e.data));}catch(x){}};
