@@ -1,18 +1,17 @@
 /* ============================================================================
-   La Gerbe — lgCore UNIFIE (reprise propre, 09/12/2026) — STAGE 1 : SOCLE + DISPATCH
+   La Gerbe — lgCore UNIFIE (repris le 09/12/2026) — EN SERVICE sur la flotte (version : VER ci-dessous)
    ----------------------------------------------------------------------------
-   BROUILLON D'ATELIER — NON DEPLOYE. Valide par Nathalie avant toute mise en ligne.
    Un seul code pour tous les profils ; le comportement depend de lgRole (config).
    Socle commun = jeton (PROACTIF) + P() + lecture dispo + parsing 7 donnees + ntfy
-   (SSE + publication) + quota horaire + reload autonome garde + log/bandeau.
-   Modules tireur / obs1 : Stage 2 / Stage 3 (ici en STUB).
-   Reutilise les primitives prouvees de tir34 ; ajouts = jeton proactif + reload autonome.
+   (SSE + publication via le relais ntfy 2.0) + quota horaire + reload autonome garde + log/bandeau.
+   Stage 2 = module tireur (nat1-4, lal1-2, tho) ; Stage 3 = module obs1 (tableau, alertes, plan de repartition).
+   Toute modification passe par le go de Marc/Nathalie avant d'etre poussee sur main.
    ============================================================================ */
 (function(){
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1k';
+const VER='core1l';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -223,7 +222,7 @@ async function boot(){
 if(!IS_OBS){
   const RECOV = LS.getItem('lgRecoveryOnly')==='1';     /* Thomas : recuperation seule, ne tire pas la course */
   const LEAD  = ()=>LS.getItem('lgTirLead')!=='0';      /* meneur du tir a l'aveugle : ACTIF PAR DEFAUT (sauf reglage explicite a 0) */
-  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000, LATEMIN=6;   /* LATEMIN : numeros libres minimum pour croire a une ouverture tardive (sur 12) */   /* PRELEAD : avance max du tir aveugle avant l'ouverture (2 s, pas 5) */
+  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (3 s) ; 20/12 : LATEMIN retire (remplace par sortieLate le 18/12) */
   const getLSD   = k=>k+'T'+mainH(k)+':00';             /* CIBLE 14:00 (10:00 sam) UNIQUEMENT */
   const seanceTs = k=>new Date(getLSD(k)).getTime();
   const openMsOf = k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;   /* ~13:59:01 : le "top" attendu */
@@ -255,7 +254,7 @@ if(!IS_OBS){
   function body(k,n){ const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot; const st=new Date(getLSD(k)), en=new Date(st.getTime()+15*60000); const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000'; s.startDate=f(st); s.endDate=f(en); s.resource={id:RID[n],name:'Créneau '+pad(n)}; return cb; }
   /* CHAINE (optim conservees) : creation -> panier -> commande, CALCUL SAUTE. <24h = sortie absolue. */
   async function chain(k,n,S){ const cb=body(k,n); let tries=0,bo=0;
-    while(!W.stopped&&Date.now()<S.until&&!tHas(k,n)&&!S.stop){ try{   /* 20/12 (correction 1) : une erreur reseau (P() qui leve) ne tue plus ce numero pour tout le tir -> on reessaie */
+    while(!W.stopped&&Date.now()<S.until&&!tHas(k,n)&&!S.stop&&!PAUSE()){ try{   /* 20/12 (core1l) : la pause (lgTirPause=1) arrete aussi les essais d'un tir en cours */   /* 20/12 (correction 1) : une erreur reseau (P() qui leve) ne tue plus ce numero pour tout le tir -> on reessaie */
       if(within24h(k)) return 'end';
       const A=ANT(k,S,n); if(!A&&!S.free.includes(n)) return 'end';
       tries++; const t1=Date.now();
@@ -272,7 +271,7 @@ if(!IS_OBS){
   /* relecture FRAICHE de mes reservations (garde id+rev pour annuler) + DIFFUSION e=mine */
   W.mine={};
   async function readMine(k){ const r=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(k+'T00:00:00').toISOString()},status:{'$in':['CONFIRMED','PENDING']}},paging:{limit:100}}},'read'); const h=mainH(k);
-    if(r.st!==200){ L('releve de mes places '+k+' : lecture en echec ('+r.st+') -> rien diffuse'); return null; }   /* 20/12 (correction 2) : avant, une lecture ratee diffusait e=mine o=0 ("aucune place") a tort */
+    if(r.st!==200||!r.j||!Array.isArray(r.j.bookings)){ L('releve de mes places '+k+' : lecture en echec ('+r.st+(r.st===200?', reponse illisible':'')+') -> rien diffuse'); return null; }   /* 20/12 (core1l) : un 200 vide ou illisible ne diffuse plus "aucune place" non plus */   /* 20/12 (correction 2) : avant, une lecture ratee diffusait e=mine o=0 ("aucune place") a tort */
     const list=((r.j&&r.j.bookings)||[]).filter(b=>(b.contactDetails||{}).contactId===W.cid && new Date(b.bookedEntity.slot.startDate).toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).slice(0,16)===k+' '+h).map(b=>({n:+String(b.bookedEntity.slot.resource.name).replace(/\D/g,''),id:b.id,rev:b.revision})).sort((a,b)=>a.n-b.n);
     W.mine[k]=list; const ns=list.map(x=>x.n); W.have[k]=ns.length?Math.min(...ns):99; tSet(k,P_,ns);
     ntfy('mes places',PNAME+' '+k+' : '+(ns.map(pad).join(', ')||'rien'),'e=mine d='+k+' o='+(ns.join('.')||'0'),1);
@@ -298,7 +297,8 @@ if(!IS_OBS){
     const jobs={};
     while(Date.now()<S.until&&!W.stopped&&!S.stop){ const nw=Date.now();
       if(!S.openAt&&W.openSig[k]>nw-300000) opened(k,S,'signal');
-      for(const n of NUMS){ if(jobs[n]||tHas(k,n)||!RID[n]) continue; if(!ANT(k,S,n)&&!S.free.includes(n)) continue; jobs[n]=chain(k,n,S).then(r=>{ delete jobs[n]; return r; }); }
+      if(PAUSE()&&!S.pzL){ S.pzL=1; L('PAUSE pendant le tir '+k+' -> plus aucun nouvel essai'); }
+      for(const n of NUMS){ if(jobs[n]||tHas(k,n)||!RID[n]||PAUSE()) continue; if(!ANT(k,S,n)&&!S.free.includes(n)) continue; jobs[n]=chain(k,n,S).then(r=>{ delete jobs[n]; return r; }); }
       if(tAll(k)) break; await sleep(100); }
     S.stop=true; await Promise.all(Object.values(jobs)); await reader;
     }finally{ S.stop=true; W._firing=null; }
@@ -324,7 +324,7 @@ if(!IS_OBS){
   /* messages ntfy entrants */
   W.onMsg=function(g){ try{
     if(!g.d||!/^\d{4}-\d\d-\d\d$/.test(g.d)) return;
-    /* GO de sortie : traverse le mur reel/blanc (obs1 a blanc doit pouvoir declencher les tireurs reels). Lecture seule : ne fait qu'armer la detection, le tir ne part que si le creneau est vraiment ouvert. */
+    /* GO de sortie : traverse le mur reel/blanc (obs1 a blanc doit pouvoir declencher les tireurs reels). ATTENTION (20/12) : le signal suffit a lancer le tir (openAt pose dans fire -> aveugle 180 s si meneur + quota), puis la date est marquee faite (done/lgOpened). Un faux e=sortie sur laressourcerie ferait donc tirer pour rien et sortir la date de la surveillance : seule parade = sujet ntfy reserve en ecriture. */
     if((g.e==='open'||g.e==='sortie')&&g.r!==ROLE){ if(!W.openSig[g.d]) L('signal sortie '+g.d+' recu de '+(g.r||'?')); W.openSig[g.d]=Date.now(); return; }
     if((g.dry==='1')!==DRY()) return;   /* le reste : seulement les messages de notre mode (reel/blanc) */
     if(g.e==='book'&&g.n&&/^[NLT]$/.test(g.p||'')){ tAdd(g.d,g.p,+g.n); return; }
@@ -332,6 +332,9 @@ if(!IS_OBS){
     if(g.e==='cancel'&&g.n&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ if(W.tp[g.d]&&W.tp[g.d][g.p]) W.tp[g.d][g.p].delete(+g.n); return; }
     if(g.e==='noblind'){ const t0=g._t||Date.now(); if(!noaOn(g.d)&&HR(t0)===HR(Date.now())){ NOA[g.d]=t0; try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('aveugle coupe par l\'equipe (429) '+g.d+' -> numeros vus libres'); } return; }   /* 20/12 (correction 4) : date = heure d'ENVOI (g._t) ; un message de l'heure precedente rejoue par la reconnexion SSE (since=5m) ne coupe plus l'aveugle */   /* un tireur a pris un 429 -> toute l'equipe coupe l'aveugle (garde du 1500) */
     if(g.e==='report'){ (async()=>{ try{ await readMine(g.d); }catch(e){} })(); return; }   /* obs1 demande une relecture fraiche */
+    /* 20/12 (core1l) : le sujet laressourcerie est ecrivable par tous -> les ordres d'annulation (drop) et de transfert (xfer) ne sont
+       executes que si CE profil a lgRepAuto=1 (defaut : ignores ; obs1 ne les envoie de toute facon jamais en repartition manuelle). */
+    if((g.e==='drop'||g.e==='xfer')&&LS.getItem('lgRepAuto')!=='1'){ L('ordre '+g.e+' '+g.d+' n='+(g.n||'?')+' de '+(g.r||'?')+' ignore (lgRepAuto pas a 1 sur ce profil)'); return; }
     if(g.e==='drop'&&g.tg===P_&&g.n){ (async()=>{ try{ await cancelN(g.d,+g.n); }catch(e){} })(); return; }   /* obs1 ordonne d'annuler mon numero (tg=detenteur) */
     if(g.e==='xfer'&&g.to===P_&&g.n){ recover(g.d,+g.n); return; }   /* obs1 ordonne un transfert vers moi (to=receveur) */
   }catch(e){} };
