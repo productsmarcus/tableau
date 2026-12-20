@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1m';
+const VER='core1n';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -177,6 +177,9 @@ function _sortieLate(k,a,pvs,teamHas){ const all=allSlotsOf(a,k), cur={}, H=HRS(
   if(nouv.some(n=>H.some(h=>h!==h0&&cur[h]&&cur[h].has(n)&&!(pv[h]&&pv[h].has(n))))) return 'sortie3';
   return 'sortie1'; }   /* 18/12 (Marc) : personne de l'equipe n'a de resa sur ce 14:00 -> la seance n'est pas encore sortie -> 1 seul numero suffit */
 const isSortie=r=>!!r&&r.indexOf('sortie')===0;
+/* 20/12 (core1n) : obs1 joint au signal de sortie les numeros qu'il voit libres sur le 14:00 (f=1.2.3) ; lu par les tireurs */
+const fTag=s7=>(s7&&s7.free&&s7.free.length)?' f='+s7.free.join('.'):'';
+const fParse=v=>[...new Set(String(v||'').split('.').map(Number).filter(n=>n>=1&&n<=12))].sort((a,b)=>a-b);
 
 /* ---- RELOAD AUTONOME (anti-zombie), gere par le CODE, avec gardes --------
    Objectif : chaque onglet se recharge pour toujours tourner le dernier code, MAIS
@@ -222,14 +225,14 @@ async function boot(){
 if(!IS_OBS){
   const RECOV = LS.getItem('lgRecoveryOnly')==='1';     /* Thomas : recuperation seule, ne tire pas la course */
   const LEAD  = ()=>LS.getItem('lgTirLead')!=='0';      /* meneur du tir a l'aveugle : ACTIF PAR DEFAUT (sauf reglage explicite a 0) */
-  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000;   /* PRELEAD : avance max du tir aveugle avant l'ouverture (3 s) ; 20/12 : LATEMIN retire (remplace par sortieLate le 18/12) */
+  const OFF_OUV=59, EARLY=10080, TIRMAX=180000, ANTMAX=180000, PRE=30000, TOPN=6, PRELEAD=3000, SIGF=3000;   /* SIGF (core1n) : duree max ou la liste d'obs1 tient sans confirmation par ma lecture */   /* PRELEAD : avance max du tir aveugle avant l'ouverture (3 s) ; 20/12 : LATEMIN retire (remplace par sortieLate le 18/12) */
   const getLSD   = k=>k+'T'+mainH(k)+':00';             /* CIBLE 14:00 (10:00 sam) UNIQUEMENT */
   const seanceTs = k=>new Date(getLSD(k)).getTime();
   const openMsOf = k=>seanceTs(k)-EARLY*60000-OFF_OUV*1000;   /* ~13:59:01 : le "top" attendu */
   const within24h= k=>{ try{ return Date.now()>=seanceTs(k)-86400000; }catch(e){ return false; } };
   const OPENW=[2,3,4,6];
   /* positions d'equipe (tp) : qui tient quels numeros (alimente par les diffusions ntfy + mes prises) */
-  W.tp={}; W.have={}; W.done={}; W.openSig={}; W.rl={}; W.pv={};
+  W.tp={}; W.have={}; W.done={}; W.openSig={}; W.openFree={}; W.rl={}; W.pv={};
   const tSet=(k,p,arr)=>{ (W.tp[k]=W.tp[k]||{})[p]=new Set((arr||[]).filter(x=>x>=1&&x<=TOPN)); };
   const tAdd=(k,p,n)=>{ ((W.tp[k]=W.tp[k]||{})[p]=(W.tp[k][p]||new Set())).add(+n); };
   const tHeld=(k,n)=>Object.values(W.tp[k]||{}).some(s=>s.has(+n));
@@ -286,7 +289,7 @@ if(!IS_OBS){
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
   async function fire(k,S){ S.until=S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+NS());
     try{   /* 20/12 (correction 1) : W._firing remis a null quoi qu'il arrive (avant : une erreur laissait le profil "en tir" -> plus de reload auto) */
-    const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
+    const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); const fr=ms?freeNums(ms):[]; S.free=(fr.length||!S.sigF||Date.now()>S.sigF.until)?fr:S.sigF.f;   /* 20/12 (core1n) : une lecture encore 'fermee' n'efface pas la liste d'obs1 pendant SIGF */ if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
       while(Date.now()<S.until&&!W.stopped&&!S.stop){
         /* AVANT la sortie : lecture UNE A LA FOIS (+80ms). Test du 12/12 : 8 profils, ~1,3 lecture/s chacun, 0 x 429 en 5 min ; l'equipe a une photo ~toutes les 85ms.
            (en parallele, 6 en vol, le test a 150ms donnait des 429 au bout de ~25 s) */
@@ -296,7 +299,7 @@ if(!IS_OBS){
         await sleep(fast?100:300); } })();
     const jobs={};
     while(Date.now()<S.until&&!W.stopped&&!S.stop){ const nw=Date.now();
-      if(!S.openAt&&W.openSig[k]>nw-300000) opened(k,S,'signal');
+      if(!S.openAt&&W.openSig[k]>nw-300000){ opened(k,S,'signal'); const of=W.openFree[k]; if(of&&of.t>nw-300000&&!S.free.length){ S.free=of.f.slice(); S.sigF={f:of.f.slice(),until:nw+SIGF}; L('signal '+k+' : numeros libres d\'obs1 '+of.f.map(pad).join('/')+' -> tir sans attendre ma lecture'); } }   /* 20/12 (core1n) */
       if(PAUSE()&&!S.pzL){ S.pzL=1; L('PAUSE pendant le tir '+k+' -> plus aucun nouvel essai'); }
       for(const n of NUMS){ if(jobs[n]||tHas(k,n)||!RID[n]||PAUSE()) continue; if(!ANT(k,S,n)&&!S.free.includes(n)) continue; jobs[n]=chain(k,n,S).then(r=>{ delete jobs[n]; return r; }); }
       if(tAll(k)) break; await sleep(100); }
@@ -325,7 +328,7 @@ if(!IS_OBS){
   W.onMsg=function(g){ try{
     if(!g.d||!/^\d{4}-\d\d-\d\d$/.test(g.d)) return;
     /* GO de sortie : traverse le mur reel/blanc (obs1 a blanc doit pouvoir declencher les tireurs reels). ATTENTION (20/12) : le signal suffit a lancer le tir (openAt pose dans fire -> aveugle 180 s si meneur + quota), puis la date est marquee faite (done/lgOpened). Un faux e=sortie sur laressourcerie ferait donc tirer pour rien et sortir la date de la surveillance : seule parade = sujet ntfy reserve en ecriture. */
-    if((g.e==='open'||g.e==='sortie')&&g.r!==ROLE){ if(!W.openSig[g.d]) L('signal sortie '+g.d+' recu de '+(g.r||'?')); W.openSig[g.d]=Date.now(); return; }
+    if((g.e==='open'||g.e==='sortie')&&g.r!==ROLE){ if(!W.openSig[g.d]) L('signal sortie '+g.d+' recu de '+(g.r||'?')); W.openSig[g.d]=Date.now(); if(g.e==='sortie'&&g.f){ const f=fParse(g.f); if(f.length) W.openFree[g.d]={t:Date.now(),f}; } return; }   /* 20/12 (core1n) : numeros libres vus par obs1 */
     if((g.dry==='1')!==DRY()) return;   /* le reste : seulement les messages de notre mode (reel/blanc) */
     if(g.e==='book'&&g.n&&/^[NLT]$/.test(g.p||'')){ tAdd(g.d,g.p,+g.n); return; }
     if(g.e==='mine'&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ tSet(g.d,g.p,(g.o&&g.o!=='0')?String(g.o).split('.').map(Number):[]); return; }
@@ -473,7 +476,7 @@ if(IS_OBS){
       const s7=st.slots[mainH(k)]||{present:false}; st.s7=s7;
       if(s7.present&&s7.free) s7.free.forEach(n=>{ if(n>=1&&n<=5&&!st.seen[n]) st.seen[n]=now; });
       const sl=sortieLate(k,a,W.pvo,teamHasO(k));   /* 18/12 : regles date en attente (avant : < 6 libres = pas une sortie) */
-      if(s7.bookable&&!st.topSent&&!(ymd(new Date(openMsOf(k)))<ymd(new Date())&&!isSortie(sl))){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k,4); }
+      if(s7.bookable&&!st.topSent&&!(ymd(new Date(openMsOf(k)))<ymd(new Date())&&!isSortie(sl))){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (14:00 ouvert) -> e=sortie'); ntfy('sortie '+k,'Seance '+k+' ouverte (vue par obs1).','e=sortie d='+k+fTag(s7),4); }
     } }
   /* cerveau repartition : N>L>T (plus petit d'abord), surplus annule ; transfert arme-puis-libere */
   async function repartition(k){ const st=S[k]; if(!st||st.repDone) return; st.repDone=true; W._repActive=true;
@@ -586,7 +589,7 @@ if(IS_OBS){
         for(const k of w){ const ms=mainSlot(a,k); const s7=ms?slot7(ms):{present:false};
           const st=(S[k]=S[k]||{seen:{},slots:{},pf:{},av:{},act:{lib:0,pris:0}}); st.slots=st.slots||{}; st.slots[mainH(k)]=s7; st.s7=s7;
           const lateK=ymd(new Date(openMsOf(k)))<ymd(new Date());   /* (dates sorties avant lateFrom : hors watchedDates, donc jamais ici) */ const sl=sortieLate(k,a,W.pvo,teamHasO(k)); if(lateK&&s7.bookable&&!isSortie(sl)) continue;   /* date en attente : 1-2 libres = desistement, pas une ouverture */
-          if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k,4); } }
+          if(s7.bookable&&!st.topSent){ st.topSent=now; st.openAt=now; markOpen(k); L('TOP '+k+' (sentinelle) -> GO'); ntfy('sortie '+k,'Seance '+k+' ouverte (sentinelle obs1).','e=sortie d='+k+fTag(s7),4); } }
         ingest(a,rd); checkStatus(w);
         if(W._moved&&Date.now()-(W._lastSnap||0)>=2000){ W._moved=false; snapshot(); } } }   /* mouvement -> tableau a jour (au plus 1 envoi / 2 s) */
     }catch(e){} await sleep(bk); } })();
