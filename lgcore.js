@@ -12,7 +12,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1j';
+const VER='core1k';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -255,7 +255,7 @@ if(!IS_OBS){
   function body(k,n){ const cb=JSON.parse(JSON.stringify(TPL.create)); const s=cb.createBookingsInfo[0].booking.bookedEntity.slot; const st=new Date(getLSD(k)), en=new Date(st.getTime()+15*60000); const f=x=>x.toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).replace(' ','T')+'.000'; s.startDate=f(st); s.endDate=f(en); s.resource={id:RID[n],name:'Créneau '+pad(n)}; return cb; }
   /* CHAINE (optim conservees) : creation -> panier -> commande, CALCUL SAUTE. <24h = sortie absolue. */
   async function chain(k,n,S){ const cb=body(k,n); let tries=0,bo=0;
-    while(!W.stopped&&Date.now()<S.until&&!tHas(k,n)&&!S.stop){
+    while(!W.stopped&&Date.now()<S.until&&!tHas(k,n)&&!S.stop){ try{   /* 20/12 (correction 1) : une erreur reseau (P() qui leve) ne tue plus ce numero pour tout le tir -> on reessaie */
       if(within24h(k)) return 'end';
       const A=ANT(k,S,n); if(!A&&!S.free.includes(n)) return 'end';
       tries++; const t1=Date.now();
@@ -266,11 +266,13 @@ if(!IS_OBS){
       const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id; const kk=await P('/_api/cart-v2/v2/carts',kb,'cart'); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId){ await sleep(kk.st===429?(bo=BO(bo)):300); continue; }
       const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId},'order');
       if(od.st===200){ W.have[k]=Math.min(W.have[k]||99,n); tAdd(k,P_,n); L('RESERVE '+pad(n)+' du '+k+' (essai '+tries+', '+(Date.now()-t1)+' ms)'); ntfy('reserve '+pad(n),PNAME+' a obtenu le Creneau '+pad(n)+' du '+k+' (tireur '+ROLE+').','e=book d='+k+' n='+n,4); return 'won'; }
-      await sleep(od.st===429?(bo=BO(bo)):300); }
+      await sleep(od.st===429?(bo=BO(bo)):300);
+      }catch(e){ L('essai '+pad(n)+' : erreur reseau ('+(e&&e.message||e)+') -> on reessaie'); await sleep(300); } }
     return 'end'; }
   /* relecture FRAICHE de mes reservations (garde id+rev pour annuler) + DIFFUSION e=mine */
   W.mine={};
   async function readMine(k){ const r=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(k+'T00:00:00').toISOString()},status:{'$in':['CONFIRMED','PENDING']}},paging:{limit:100}}},'read'); const h=mainH(k);
+    if(r.st!==200){ L('releve de mes places '+k+' : lecture en echec ('+r.st+') -> rien diffuse'); return null; }   /* 20/12 (correction 2) : avant, une lecture ratee diffusait e=mine o=0 ("aucune place") a tort */
     const list=((r.j&&r.j.bookings)||[]).filter(b=>(b.contactDetails||{}).contactId===W.cid && new Date(b.bookedEntity.slot.startDate).toLocaleString('sv-SE',{timeZone:'Europe/Paris'}).slice(0,16)===k+' '+h).map(b=>({n:+String(b.bookedEntity.slot.resource.name).replace(/\D/g,''),id:b.id,rev:b.revision})).sort((a,b)=>a.n-b.n);
     W.mine[k]=list; const ns=list.map(x=>x.n); W.have[k]=ns.length?Math.min(...ns):99; tSet(k,P_,ns);
     ntfy('mes places',PNAME+' '+k+' : '+(ns.map(pad).join(', ')||'rien'),'e=mine d='+k+' o='+(ns.join('.')||'0'),1);
@@ -284,6 +286,7 @@ if(!IS_OBS){
   function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} S.until=S.openAt+TIRMAX;   /* fin du tir 3 min apres l'ouverture (phase repartition manuelle ; avant : 10 min) */ L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k+(S.why?' w='+S.why:''),3); }
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
   async function fire(k,S){ S.until=S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+NS());
+    try{   /* 20/12 (correction 1) : W._firing remis a null quoi qu'il arrive (avant : une erreur laissait le profil "en tir" -> plus de reload auto) */
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); S.free=ms?freeNums(ms):[]; if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue'); };
       while(Date.now()<S.until&&!W.stopped&&!S.stop){
         /* AVANT la sortie : lecture UNE A LA FOIS (+80ms). Test du 12/12 : 8 profils, ~1,3 lecture/s chacun, 0 x 429 en 5 min ; l'equipe a une photo ~toutes les 85ms.
@@ -297,7 +300,8 @@ if(!IS_OBS){
       if(!S.openAt&&W.openSig[k]>nw-300000) opened(k,S,'signal');
       for(const n of NUMS){ if(jobs[n]||tHas(k,n)||!RID[n]) continue; if(!ANT(k,S,n)&&!S.free.includes(n)) continue; jobs[n]=chain(k,n,S).then(r=>{ delete jobs[n]; return r; }); }
       if(tAll(k)) break; await sleep(100); }
-    S.stop=true; await Promise.all(Object.values(jobs)); await reader; W._firing=null;
+    S.stop=true; await Promise.all(Object.values(jobs)); await reader;
+    }finally{ S.stop=true; W._firing=null; }
     try{ await readMine(k); }catch(e){}
     L('fin du tir '+k+' · place '+(W.have[k]<99?pad(W.have[k]):'aucune'));
     ntfy('bilan',PNAME+' '+k+' : place '+(W.have[k]<99?pad(W.have[k]):'aucune'),'e=tirsum d='+k+' n='+(W.have[k]<99?W.have[k]:0),2); }
@@ -306,14 +310,17 @@ if(!IS_OBS){
   async function recover(k,n){ const key=k+'/'+n; if(W.rl[key]||PAUSE()||W.stopped||!RID[n]) return; W.rl[key]=1; W._firing=k;
     L('recuperation : je m\'arme sur le '+pad(n)+' du '+k); await ntfy('arme',PNAME+' ('+ROLE+') arme sur le Creneau '+pad(n)+' du '+k+'.','e=armed d='+k+' n='+n+' q=1',2);
     if(DRY()){ W._firing=null; return; }
+    try{   /* 20/12 (correction 1) : meme garde que fire (erreur reseau -> on reessaie ; _firing toujours remis a null) */
     const cb=body(k,n), until=Date.now()+120000; let won=false,tries=0,bo=0; const mine=()=>!!(W.tp[k]&&W.tp[k][P_]&&W.tp[k][P_].has(n));
-    while(!won&&!W.stopped&&!PAUSE()&&Date.now()<until&&!mine()){ tries++;
+    while(!won&&!W.stopped&&!PAUSE()&&Date.now()<until&&!mine()){ tries++; try{
       const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb,'create'); const it=c.j&&c.j.results&&c.j.results[0]; const ok=c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id;
       if(!ok){ if(c.st===429){ bo=BO(bo); await sleep(bo); } else await sleep(quotaOK()?150:400); continue; }
       const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id; const kk=await P('/_api/cart-v2/v2/carts',kb,'cart'); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId){ await sleep(300); continue; }
       const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId},'order');
-      if(od.st===200){ won=true; tAdd(k,P_,n); L('RECUPERE '+pad(n)+' du '+k); ntfy('recupere',PNAME+' a recupere le Creneau '+pad(n)+' du '+k+'.','e=book d='+k+' n='+n,4); } }
-    if(!won&&!mine()) L('recuperation du '+pad(n)+' : pas obtenu ('+tries+' essais)'); W._firing=null; }
+      if(od.st===200){ won=true; tAdd(k,P_,n); L('RECUPERE '+pad(n)+' du '+k); ntfy('recupere',PNAME+' a recupere le Creneau '+pad(n)+' du '+k+'.','e=book d='+k+' n='+n,4); }
+      }catch(e){ L('recuperation '+pad(n)+' : erreur reseau ('+(e&&e.message||e)+') -> on reessaie'); await sleep(400); } }
+    if(!won&&!mine()) L('recuperation du '+pad(n)+' : pas obtenu ('+tries+' essais)');
+    }finally{ W._firing=null; } }
   /* messages ntfy entrants */
   W.onMsg=function(g){ try{
     if(!g.d||!/^\d{4}-\d\d-\d\d$/.test(g.d)) return;
@@ -323,7 +330,7 @@ if(!IS_OBS){
     if(g.e==='book'&&g.n&&/^[NLT]$/.test(g.p||'')){ tAdd(g.d,g.p,+g.n); return; }
     if(g.e==='mine'&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ tSet(g.d,g.p,(g.o&&g.o!=='0')?String(g.o).split('.').map(Number):[]); return; }
     if(g.e==='cancel'&&g.n&&/^[NLT]$/.test(g.p||'')&&g.p!==P_){ if(W.tp[g.d]&&W.tp[g.d][g.p]) W.tp[g.d][g.p].delete(+g.n); return; }
-    if(g.e==='noblind'){ if(!noaOn(g.d)){ NOA[g.d]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('aveugle coupe par l\'equipe (429) '+g.d+' -> numeros vus libres'); } return; }   /* un tireur a pris un 429 -> toute l'equipe coupe l'aveugle (garde du 1500) */
+    if(g.e==='noblind'){ const t0=g._t||Date.now(); if(!noaOn(g.d)&&HR(t0)===HR(Date.now())){ NOA[g.d]=t0; try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('aveugle coupe par l\'equipe (429) '+g.d+' -> numeros vus libres'); } return; }   /* 20/12 (correction 4) : date = heure d'ENVOI (g._t) ; un message de l'heure precedente rejoue par la reconnexion SSE (since=5m) ne coupe plus l'aveugle */   /* un tireur a pris un 429 -> toute l'equipe coupe l'aveugle (garde du 1500) */
     if(g.e==='report'){ (async()=>{ try{ await readMine(g.d); }catch(e){} })(); return; }   /* obs1 demande une relecture fraiche */
     if(g.e==='drop'&&g.tg===P_&&g.n){ (async()=>{ try{ await cancelN(g.d,+g.n); }catch(e){} })(); return; }   /* obs1 ordonne d'annuler mon numero (tg=detenteur) */
     if(g.e==='xfer'&&g.to===P_&&g.n){ recover(g.d,+g.n); return; }   /* obs1 ordonne un transfert vers moi (to=receveur) */
@@ -346,7 +353,7 @@ if(!IS_OBS){
      Une date n'est ecartee que si son ouverture (J-7) est passee ET qu'elle est bien sortie,
      ou si sa seance est a moins de 24 h (trop tard), ou si on l'a deja traitee (W.done). */
   async function watchSet(){ const t0=new Date(), today=ymd(t0); const ds=[];
-    for(let i=0;i<16;i++){ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); }
+    for(let i=1;i<=7;i++){   /* 20/12 (piste 4) : lecture J+1 -> J+7 (avant : 16 j). Une seance sort au plus 7 j avant (Marc) ; aujourd'hui est toujours < 24 h. obs1 inchange (tableau). */ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); }
     const a=await slots(ds[0],ds[ds.length-1]); if(a.st===200) learnIds(a);
     const rel=k=>((a.j&&a.j.timeSlots)||[]).some(x=>String(x.localStartDate).startsWith(k+'T'+mainH(k))&&!(x.bookingPolicyViolations&&x.bookingPolicyViolations.tooEarlyToBook));
     const openDay=k=>ymd(new Date(seanceTs(k)-7*86400000));
