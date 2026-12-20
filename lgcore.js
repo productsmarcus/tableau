@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1l';
+const VER='core1m';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -442,8 +442,8 @@ if(IS_OBS){
   W.mov=W.mov||[]; try{ const _td=new Date(); const _t=_td.getFullYear()+'-'+String(_td.getMonth()+1).padStart(2,'0')+'-'+String(_td.getDate()).padStart(2,'0');
     if(!W.mov.length) W.mov=(JSON.parse(LS.getItem('lgMov')||'[]')||[]).filter(m=>m&&m.d>=_t).slice(0,200); }catch(e){ W.mov=[]; }
   const pushMov=(t,k,h,n,kind)=>{ W.mov.unshift({t,d:k,h,n,c:kind}); if(W.mov.length>200) W.mov.length=200; W._moved=true; try{ LS.setItem('lgMov',JSON.stringify(W.mov)); }catch(e){}
-    /* 17/12 (Marc) : chaque numero de l'horaire principal (14:00, 10:00 le samedi) libere ou pris -> alerte lg_alertes (obs1 seul) */
-    if(h===mainH(k)){ const dm=k.slice(8)+'/'+k.slice(5,7)+' '+h; lgAlerte((kind==='lib'?'LIBÉRÉ ':'pris ')+pad(n)+' · '+dm,'Créneau '+pad(n)+' du '+dm+(kind==='lib'?' libéré':' pris')+' (vu par obs1).',kind==='lib'?4:3); } };
+    /* 17/12 (Marc) : chaque numero libere ou pris -> alerte lg_alertes (obs1 seul). 20/12 (core1m, Marc) : TOUS les horaires, plus seulement le principal */
+    { const dm=k.slice(8)+'/'+k.slice(5,7)+' '+h; lgAlerte((kind==='lib'?'LIBÉRÉ ':'pris ')+pad(n)+' · '+dm,'Créneau '+pad(n)+' du '+dm+(kind==='lib'?' libéré':' pris')+' (vu par obs1).',kind==='lib'?4:3); } };
   /* surveillance : lit la dispo des 4 horaires, suit les 01-05 vus, detecte le TOP (14:00 bookable) -> e=sortie (1x/date) */
   async function scan(dates){ const a=await slots(dates[0],dates[dates.length-1]); if(a.st!==200) return; ingest(a,dates); }
   /* ingest : traite une lecture (boucle 20 s OU lecture sentinelle ~1/s). Tout changement d'un horaire
