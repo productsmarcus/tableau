@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1n';
+const VER='core1o';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -359,7 +359,7 @@ if(!IS_OBS){
      Une date n'est ecartee que si son ouverture (J-7) est passee ET qu'elle est bien sortie,
      ou si sa seance est a moins de 24 h (trop tard), ou si on l'a deja traitee (W.done). */
   async function watchSet(){ const t0=new Date(), today=ymd(t0); const ds=[];
-    for(let i=1;i<=7;i++){   /* 20/12 (piste 4) : lecture J+1 -> J+7 (avant : 16 j). Une seance sort au plus 7 j avant (Marc) ; aujourd'hui est toujours < 24 h. obs1 inchange (tableau). */ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); }
+    for(let i=1;i<=8;i++){   /* 21/12 (core1o, Marc) : lecture J+1 -> J+8 : une date ouverte un jour en avance (D-8, changement du reglage Wix 7 j) est vue et tiree. 20/12 (piste 4) : avant 16 j. Regle Wix : sortie au plus 7 j avant ; aujourd'hui est toujours < 24 h. obs1 inchange (tableau). */ const d=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+i); if(OPENW.includes(d.getDay())) ds.push(ymd(d)); }
     const a=await slots(ds[0],ds[ds.length-1]); if(a.st===200) learnIds(a);
     const rel=k=>((a.j&&a.j.timeSlots)||[]).some(x=>String(x.localStartDate).startsWith(k+'T'+mainH(k))&&!(x.bookingPolicyViolations&&x.bookingPolicyViolations.tooEarlyToBook));
     const openDay=k=>ymd(new Date(seanceTs(k)-7*86400000));
