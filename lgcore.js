@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1o';
+const VER='core1p';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -376,6 +376,8 @@ if(!IS_OBS){
   W.startTireur=function(){ if(!TPL){ L('arret : aucun modele (lgTpl)'); return; }
     if(RECOV){ L(VER+' pret · '+PNAME+' · RECUPERATION SEULE (ne tire pas la course, attend les transferts)'); return; }
     L(VER+' pret · '+PNAME+' · numeros '+NS()+(LEAD()?' · meneur aveugle':''));
+    /* 28/12 (core1p, Marc) : statut tireur diffuse sur ntfy 20 s apres le demarrage puis toutes les 12 h (e=cfg, priorite 1, laressourcerie seul ; dry=1 ajoute par ntfy() si a blanc) */
+    const cfgPub=()=>{ ntfy('statut tireur',(LEAD()?'meneur aveugle':'PAS meneur (aveugle coupe)')+' · '+(DRY()?'A BLANC':'REEL')+(PAUSE()?' · EN PAUSE':'')+' · numeros '+NS()+' · '+VER,'e=cfg lead='+(LEAD()?1:0)+' pause='+(PAUSE()?1:0)+' q='+hrN()+'/'+HCAP,1); after(43200000,cfgPub); }; after(20000,cfgPub);
     const SS={}, S_of=k=>SS[k]||(SS[k]={free:[],openAt:OPND[k]||0,stop:false,win0:openMsOf(k),until:0,gone:{},drySeen:{}});
     const SENT=LS.getItem('lgSentinel')!=='0';   /* 12/12 : TOUS les tireurs sont sentinelles (lecture une a la fois, 300ms au calme / 80ms quand une seance est attendue) ; lgSentinel=0 pour en retirer un */
     (async()=>{ while(!W.stopped){ W.hb=Date.now(); try{
