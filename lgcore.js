@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1p';
+const VER='core1q';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -44,9 +44,12 @@ const DRY  =()=>LS.getItem('lgDry')!=='0';          /* a blanc tant que != '0' *
 const PAUSE=()=>LS.getItem('lgTirPause')==='1';
 
 /* ---- journal + bandeau ---- */
+/* 30/12 (core1q, Marc) : numeros vises + meneur affiches en permanence sur le bandeau des tireurs (affichage seulement ; obs1 ne vise rien) */
+const VISE=()=>{ try{ if(IS_OBS) return ''; if(LS.getItem('lgRecoveryOnly')==='1') return ' · recuperation seule';
+  return ' · vise '+NUMS.join(', ').replace(/, (\d+)$/,' et $1')+(LS.getItem('lgTirLead')!=='0'?' · meneur':' · pas meneur'); }catch(e){ return ''; } };
 const bar=s=>{ try{ let b=document.getElementById('lgBar'); if(!b){ b=document.createElement('div'); b.id='lgBar'; b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;color:#fff;font:13px system-ui;padding:6px 10px'; document.body.appendChild(b); }
   b.style.background = PAUSE()?'#777':DRY()?'#b7791f':(IS_OBS?'#2b6cb0':'#2f855a');
-  b.textContent='La Gerbe '+ROLE+' '+VER+' ('+(PAUSE()?'PAUSE':DRY()?'A BLANC':'REEL')+')'+(IS_OBS?' · obs1':' · '+PNAME)+' : '+s; }catch(e){} };
+  b.textContent='La Gerbe '+ROLE+' '+VER+' ('+(PAUSE()?'PAUSE':DRY()?'A BLANC':'REEL')+')'+(IS_OBS?' · obs1':' · '+PNAME+VISE())+' : '+s; }catch(e){} };
 const L=s=>{ const x=new Date().toLocaleTimeString('fr-FR')+'.'+String(Date.now()%1000).padStart(3,'0')+' '+s;
   W.log.push(x); if(W.log.length>400) W.log.shift();
   try{ const key=IS_OBS?'lgObsLog':'lgTirLog'; const a=JSON.parse(LS.getItem(key)||'[]'); a.push(x); LS.setItem(key,JSON.stringify(a.slice(-400))); }catch(e){} bar(s); };
