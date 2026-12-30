@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.8
+// @version      1.7.9
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.8', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.9', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -190,9 +190,9 @@ const ouSignal=(job,p)=>new Promise((res,rej)=>{ job.wake=()=>res(null); p.then(
    Une veille voit son numero LIBRE mais Wix refuse la creation par un 429 (quota) : elle insiste a ~1 essai/s,
    puis a ~3/s dans les 5 min avant l'heure pleine (et jusqu'a 3 s apres), quand le quota revient (regle de Marc). Un essai a la fois : jamais deux reservations. Jamais sur un numero qui n'est plus vu libre
    (lecture en continu a cote, 1,5 s d'age au plus). Le 1er refus et le total des refus sont publies. */
-const RAF_MS=300, RAF_AVANT=300000, HEURE=3600000;
-const bordH=()=>{ const m=Date.now()%HEURE; return m>=HEURE-RAF_AVANT||m<3000; };
-const rafale=job=>!!(job.q&&job.q.on&&bordH());
+/* 1.7.9 (30/12, Marc) : ~3 essais/s DES le premier refus 429, et plus seulement dans les 5 min avant l'heure pleine. */
+const RAF_MS=300;
+const rafale=job=>!!(job.q&&job.q.on);
 async function lire(job,date){ const lit=()=>slots(date).then(r=>{ if(r.st===200) job.la={a:r,t:Date.now()}; return r; });
   if(!rafale(job)||!job.la||Date.now()-job.la.t>1500) return lit();
   if(!job.rd&&Date.now()-job.la.t>400) job.rd=lit().catch(()=>{}).finally(()=>{ job.rd=null; });
