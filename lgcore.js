@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1r';
+const VER='core1s';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -235,7 +235,7 @@ if(!IS_OBS){
   const within24h= k=>{ try{ return Date.now()>=seanceTs(k)-86400000; }catch(e){ return false; } };
   const OPENW=[2,3,4,6];
   /* positions d'equipe (tp) : qui tient quels numeros (alimente par les diffusions ntfy + mes prises) */
-  W.tp={}; W.have={}; W.done={}; W.openSig={}; W.openFree={}; W.rl={}; W.pv={};
+  W.repM={}; W.tp={}; W.have={}; W.done={}; W.openSig={}; W.openFree={}; W.rl={}; W.pv={};
   const tSet=(k,p,arr)=>{ (W.tp[k]=W.tp[k]||{})[p]=new Set((arr||[]).filter(x=>x>=1&&x<=TOPN)); vu(k,[...W.tp[k][p]]); };
   const tAdd=(k,p,n)=>{ ((W.tp[k]=W.tp[k]||{})[p]=(W.tp[k][p]||new Set())).add(+n); vu(k,[+n]); };
   const tHeld=(k,n)=>Object.values(W.tp[k]||{}).some(s=>s.has(+n));
@@ -255,13 +255,24 @@ if(!IS_OBS){
   const SUITE=60000;   /* duree du tir de suite, prolongee a chaque nouveau numero (05/01 : 16 s au plus entre deux numeros) */
   const lateFrom=()=>{ let v=LS.getItem('lgLateFrom'); if(!v){ v=ymd(new Date()); try{ LS.setItem('lgLateFrom',v); }catch(e){} } return v; };   /* 14/12 : 1er jour ou la regle "date en attente" s'applique (= jour du deploiement sur ce profil) -> les seances deja sorties avant (16, 17, 19/12...) ne sont jamais prises pour des ouvertures tardives */
   const BO=b=>b?Math.min(b*2,10000):1000;
+  /* 30/12 (core1s, Marc) : REPRISE A L'HEURE PLEINE. REP[date]={h,n} = mes numeros VUS LIBRES mais refuses par un 429 (quota) pendant l'heure h (lgRep, garde au F5).
+     Un numero sort de la liste des qu'il n'est plus libre (2 lectures), qu'il est pris par l'equipe ou que Wix repond autre chose qu'un 429.
+     Ce qui reste a l'heure pleine est retire 15 s, sans aveugle. Le rendu ou le transfert d'un numero n'entre jamais dans cette liste. */
+  const HEURE=3600000, REPD=15000;
+  let REP={}; try{ REP=JSON.parse(LS.getItem('lgRep')||'{}')||{}; }catch(e){ REP={}; }
+  const repSave=()=>{ try{ LS.setItem('lgRep',JSON.stringify(REP)); }catch(e){} };
+  const repAdd=(k,n)=>{ const h=Math.floor(Date.now()/HEURE), o=REP[k]; if(o&&o.h===h&&o.n.includes(n)) return; REP[k]={h,n:[...new Set([...((o&&o.n)||[]),n])]}; repSave(); };
+  const repDel=(k,n)=>{ const o=REP[k]; if(!o||!o.n.includes(n)) return; o.n=o.n.filter(x=>x!==n); if(!o.n.length) delete REP[k]; repSave(); };
+  /* attente apres un 429 : jamais au-dela de l'heure pleine ; de -0,5 s a +3 s autour d'elle, un essai toutes les 300 ms */
+  const bord=()=>{ const m=Date.now()%HEURE; return m>=HEURE-500||m<3000; };
+  const nap=bo=>bord()?300:Math.min(bo,HEURE-500-Date.now()%HEURE);
   /* 14/12 (Marc) : le 429 vient du quota HORAIRE (reset a chaque heure pleine) -> la coupure de l'aveugle ne vaut que pour l'heure en cours (15:00, 16:00...). Avant : coupee pour toute la date. */
   const HR=t=>Math.floor(t/3600000);
   const noaOn=k=>!!NOA[k] && HR(NOA[k])===HR(Date.now());
   const bbStop=(k,why)=>{ if(noaOn(k)) return false; NOA[k]=Date.now(); try{ LS.setItem('lgNoAnt',JSON.stringify(NOA)); }catch(e){} L('tir aveugle ARRETE '+k+' ('+why+') -> numeros vus libres seulement'); return true; };
   const noBlind=k=>{ if(bbStop(k,'429')) ntfy('tir aveugle arrete','Seance '+k+' : 429 -> aveugle coupe (numeros vus libres).','e=noblind d='+k,3); };
   /* ANT : tir A L'AVEUGLE autorise ? meneur + quota dispo + pas de 429 + fenetre 58:55->59:30 (ou 180 s apres sortie) */
-  const ANT=(k,S,n)=>{ if(!LEAD()||noaOn(k)||!quotaOK()) return false; const nw=Date.now();
+  const ANT=(k,S,n)=>{ if(S.rep||!LEAD()||noaOn(k)||!quotaOK()) return false; const nw=Date.now();
     if(!S.openAt) return !!S.win0 && nw>=S.win0-PRELEAD && nw<S.win0+PRE;
     return nw<S.openAt+ANTMAX && !(S.gone&&S.gone[n]); };
   /* payload de creation : modele lgTpl, seule la date/ressource change */
@@ -275,7 +286,7 @@ if(!IS_OBS){
       if(tries===1&&S.openAt&&!S.t1c){ S.t1c=t1; L('1er essai '+pad(n)+' a +'+(t1-S.openAt)+' ms de la sortie'+(DRY()?' (a blanc)':'')); }   /* 18/12 : mesure sortie vue -> 1er create */
       if(DRY()){ await sleep(1000); if((A||S.free.includes(n))&&!(S.drySeen&&S.drySeen[n])){ (S.drySeen=S.drySeen||{})[n]=1; L('A BLANC : aurait tire sur '+pad(n)+' ('+k+')'); } continue; }
       const c=await P('/_api/bookings-service/v2/bulk/bookings/create',cb,'create'); const it=c.j&&c.j.results&&c.j.results[0]; const ok=c.st===200&&it&&it.itemMetadata&&it.itemMetadata.success&&it.item&&it.item.id;
-      if(!ok){ if(c.st===429){ noBlind(k); bo=BO(bo); await sleep(bo); continue; } bo=0; if(A||S.free.includes(n)) await sleep(A?150:300); else { const e2=Date.now()+2000; while(Date.now()<e2&&!S.free.includes(n)&&!S.stop&&!W.stopped&&!tHas(k,n)) await sleep(50); } continue; }
+      if(!ok){ if(c.st===429){ if(S.free.includes(n)) repAdd(k,n); if(!bord()) noBlind(k); bo=BO(bo); await sleep(nap(bo)); continue; } bo=0; if(c.st<500) repDel(k,n); if(A||S.free.includes(n)) await sleep(A?150:300); else { const e2=Date.now()+2000; while(Date.now()<e2&&!S.free.includes(n)&&!S.stop&&!W.stopped&&!tHas(k,n)) await sleep(50); } continue; }
       const kb=JSON.parse(JSON.stringify(TPL.carts)); kb.catalogItems[0].catalogReference.catalogItemId=it.item.id; const kk=await P('/_api/cart-v2/v2/carts',kb,'cart'); const cartId=kk.j&&kk.j.cart&&kk.j.cart.id; if(!cartId){ await sleep(kk.st===429?(bo=BO(bo)):300); continue; }
       const od=await P('/_api/cart-v2/v2/carts/'+cartId+'/place-order',{cartId},'order');
       if(od.st===200){ W.have[k]=Math.min(W.have[k]||99,n); tAdd(k,P_,n); L('RESERVE '+pad(n)+' du '+k+' (essai '+tries+', '+(Date.now()-t1)+' ms)'); ntfy('reserve '+pad(n),PNAME+' a obtenu le Creneau '+pad(n)+' du '+k+' (tireur '+ROLE+').','e=book d='+k+' n='+n,4); return 'won'; }
@@ -298,10 +309,10 @@ if(!IS_OBS){
   /* la ligne 14:00 s'ouvre (vue ou signalee) -> fenetre de tir */
   function opened(k,S,how){ if(S.openAt) return; S.openAt=Date.now(); try{ OPND[k]=S.openAt; LS.setItem('lgOpened',JSON.stringify(OPND)); }catch(e){} VUS[k]=VUS[k]||[]; vu(k,S.free); S.until=S.openAt+TIRMAX;   /* fin du tir 3 min apres l'ouverture (phase repartition manuelle ; avant : 10 min) */ L('SORTIE '+k+' ('+how+') -> tir'); if(how!=='signal') ntfy('sortie vue','Seance '+k+' vue par '+ROLE,'e=open d='+k+(S.why?' w='+S.why:''),3); }
   /* FIRE : une seule seance. Lecture rapide + aveugle (si quota) + continu sur numeros vus. */
-  async function fire(k,S){ const C=S.cib||NUMS; S.until=S.cib?Math.min(S.openAt+SUITE,S.lim):S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+C.map(pad).join('/'));
+  async function fire(k,S){ const C=S.cib||NUMS; S.until=S.cib?Math.min(S.openAt+(S.rep?REPD:SUITE),S.lim):S.openAt?S.openAt+TIRMAX:Math.max(S.until||0,Date.now()+600000);   /* avant l'ouverture : attente max 10 min ; apres : TIRMAX */ W._firing=k; L('TIR '+k+' : '+C.map(pad).join('/'));
     try{   /* 20/12 (correction 1) : W._firing remis a null quoi qu'il arrive (avant : une erreur laissait le profil "en tir" -> plus de reload auto) */
     const reader=(async()=>{ let infl=0; const use=a=>{ learnIds(a); const ms=mainSlot(a,k); const fr=ms?freeNums(ms):[]; S.free=(fr.length||!S.sigF||Date.now()>S.sigF.until)?fr:S.sigF.f;   /* 20/12 (core1n) : une lecture encore 'fermee' n'efface pas la liste d'obs1 pendant SIGF */ if(!S.openAt&&ms&&ms.bookable===true) opened(k,S,'vue');
-        if(vu(k,S.free).length&&S.cib){ S.openAt=Date.now(); S.until=Math.min(S.openAt+SUITE,S.lim); } };
+        if(!S.rep&&vu(k,S.free).length&&S.cib){ S.openAt=Date.now(); S.until=Math.min(S.openAt+SUITE,S.lim); } };
       while(Date.now()<S.until&&!W.stopped&&!S.stop){
         /* AVANT la sortie : lecture UNE A LA FOIS (+80ms). Test du 12/12 : 8 profils, ~1,3 lecture/s chacun, 0 x 429 en 5 min ; l'equipe a une photo ~toutes les 85ms.
            (en parallele, 6 en vol, le test a 150ms donnait des 429 au bout de ~25 s) */
@@ -398,7 +409,7 @@ if(!IS_OBS){
     (async()=>{ while(!W.stopped){ W.hb=Date.now(); try{
       if(PAUSE()){ bar('en pause'); await sleep(5000); continue; }
       const {act,a,late,sui}=await watchSet();
-      if(!act.length&&!sui.length){ bar('aucune seance a surveiller'); await sleep(30000); continue; }
+      if(!act.length&&!sui.length&&!Object.keys(REP).length){ bar('aucune seance a surveiller'); await sleep(30000); continue; }
       const nw=Date.now();
       const teamHas=k=>Object.values(W.tp[k]||{}).some(x=>x&&x.size>0) || (W.mine[k]||[]).length>0;
       const openNow=k=>{ const ms=mainSlot(a,k); const s=ms?slot7(ms):{present:false}; const op=!!(s.present&&s.bookable&&!s.tooEarly&&!s.tooLate&&!s.bookOffline);
@@ -416,11 +427,22 @@ if(!IS_OBS){
           await fire(k,S);                       /* TIR d'UNE seule date a la fois (CDC point 3) */
           if(S.openAt||within24h(k)){ W.done[k]=1; if(W.armReloadAfterSeance) W.armReloadAfterSeance(); }   /* done seulement si sortie traitee ou trop tard */
           fired=true; break; } }
+      const limDe=()=>Math.min(...act.map(d=>S_of(d)).filter(x=>!x.openAt&&x.win0-120000>Date.now()).map(x=>x.win0-120000),Infinity);   /* un tir de reprise ou de suite s'arrete avant la fenetre d'ouverture d'une autre date */
+      /* REPRISE a l'heure pleine des numeros vus libres mais refuses par un 429 */
+      if(!fired&&a.st===200) for(const k of Object.keys(REP)){ const top=(REP[k].h+1)*HEURE; if(within24h(k)||nw>top+600000){ delete REP[k]; repSave(); continue; }
+        const ms=mainSlot(a,k), fr=ms?freeNums(ms):[]; for(const n of REP[k].n.slice()){ const c=k+'/'+n; if(fr.includes(n)&&!tHas(k,n)) W.repM[c]=0; else if(tHas(k,n)||(W.repM[c]=(W.repM[c]||0)+1)>=2) repDel(k,n); }
+        if(!REP[k]||nw<top-1500) continue;
+        const cib=REP[k].n.filter(n=>fr.includes(n)&&NUMS.includes(n)); if(!cib.length) continue;
+        await sleep(Math.max(0,top-500-Date.now()));
+        L('REPRISE '+k+' a l\'heure pleine (quota) -> tir '+cib.map(pad).join('/')); ntfy('reprise apres quota','Seance '+k+' : '+ROLE+' retente '+cib.map(pad).join('/')+' a l\'heure pleine.','e=reprise d='+k+' f='+cib.join('.'),3);
+        await fire(k,{rep:1,free:fr,openAt:Date.now(),cib,gone:{},drySeen:{},lim:limDe()});
+        if(REP[k]&&REP[k].h<Math.floor(Date.now()/HEURE)){ delete REP[k]; repSave(); }   /* une seule reprise, sauf nouveau 429 dans la nouvelle heure */
+        fired=true; break; }
       /* SUITE d'une sortie partielle : numero jamais vu sur une date deja sortie -> tir sur mes numeros jamais sortis (l'ouverture d'une autre date reste prioritaire) */
       if(!fired&&a.st===200) for(const k of sui){ const ms=mainSlot(a,k), fr=ms?freeNums(ms):[], cib=NUMS.filter(n=>!VUS[k].includes(n)), nv=vu(k,fr); if(!nv.length) continue;
         L('SUITE de la sortie '+k+' : '+nv.map(pad).join('/')+' jamais vu -> tir '+cib.map(pad).join('/'));
         ntfy('suite de la sortie','Seance '+k+' : '+nv.map(pad).join('/')+' vient de sortir, '+ROLE+' retire sur '+cib.map(pad).join('/')+'.','e=suite d='+k+' f='+nv.join('.'),3);
-        await fire(k,{free:fr,openAt:Date.now(),cib,gone:{},drySeen:{},lim:Math.min(...act.map(d=>S_of(d)).filter(x=>!x.openAt&&x.win0-120000>Date.now()).map(x=>x.win0-120000),Infinity)});
+        await fire(k,{free:fr,openAt:Date.now(),cib,gone:{},drySeen:{},lim:limDe()});
         fired=true; break; }
       if(fired){ await sleep(500); continue; }            /* apres un tir, on re-evalue vite l'AUTRE date */
       /* aucune date prete -> veille temps reel ; cadence calee sur la date la plus proche de sa fenetre */
