@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.4
+// @version      1.7.5
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,8 +12,8 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.4', jobs:{}, timers:[], stopped:false, cid:null };
-G.stop = ()=>{ G.stopped=true; Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
+const G = window.__lgGes = { ver:'gescore1.7.5', jobs:{}, timers:[], stopped:false, cid:null };
+G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
 const LS=localStorage;
@@ -134,6 +134,31 @@ function vResume(){ const v=vAll(); const now=Date.now(); let n=0;
     prendre(r.date,r.time,r.nums,mode,Math.round((r.end-now)/60000)); n++; }
   if(n) status('reprise après rechargement : '+n+' surveillance(s) relancée(s)'); }
 
+/* ================= 1.7.5 : SIGNAL DE SORTIE D'OBS1 =================
+   obs1 annonce la sortie d'une seance sur laressourcerie (#lg e=sortie d=<date> f=<numeros vus libres> r=obs1).
+   Une veille "prendre" ACTIVE sur l'horaire principal de cette date, et sur un des numeros de f, tente alors sa prise
+   sans attendre sa propre lecture. La liste vaut 3 s au plus et s'efface des que la lecture de la veille voit des numeros
+   libres (meme regle que les tireurs lgcore, SIGF). Sans veille, sans f, message de plus de 10 s : rien ne se passe.
+   Si le signal n'arrive pas (flotte arretee, ntfy coupe), la veille fonctionne exactement comme en 1.7.4. */
+const SIG_MS=3000, SIG_AGE=10000;
+G.sig={};
+function onSignal(txt,now){ const t=String(txt||'').match(/#lg ([^\n]+)/); if(!t) return;
+  const g={}; t[1].split(' ').forEach(kv=>{ const i=kv.indexOf('='); if(i>0) g[kv.slice(0,i)]=kv.slice(i+1); });
+  if(g.e!=='sortie'||g.r!=='obs1'||!/^\d{4}-\d\d-\d\d$/.test(g.d||'')) return;
+  if(!(Math.abs(now-(+g.t))<=SIG_AGE)) return;       /* message ancien rejoue par une reconnexion : ignore */
+  const f=String(g.f||'').split('.').map(Number).filter(n=>n>=1&&n<=12); if(!f.length) return;
+  G.sig[g.d]={f,until:now+SIG_MS};
+  for(const id in G.jobs){ const j=G.jobs[id]; if(!j.wake||j.stop||j.date!==g.d||j.time!==mainH(g.d)) continue;
+    const ns=j.pending.filter(n=>f.includes(n)); if(!ns.length) continue;
+    j.wake(); gntfy('SIGNAL obs1 · '+TAG+' · '+j.label+' · tir direct sur '+ns.join(', '),2); } }
+function listenSig(){ if(G.stopped) return; try{
+  const es=G.es=new EventSource('https://ntfy.sh/laressourcerie/sse?since=30s');
+  es.onmessage=ev=>{ try{ onSignal(JSON.parse(ev.data).message,Date.now()); }catch(e){} };
+  es.onerror=()=>{ if(es.readyState===2&&!G.stopped) G.timers.push(setTimeout(listenSig,5000)); };
+}catch(e){ G.timers.push(setTimeout(listenSig,5000)); } }
+/* attend p, ou null si un signal reveille la veille avant */
+const ouSignal=(job,p)=>new Promise((res,rej)=>{ job.wake=()=>res(null); p.then(res,rej); });
+
 /* PRENDRE : surveille 1..N creneaux (meme date/heure) et prend selon le mode :
    'one' = un seul creneau ; 'any' (OU) = prend le 1er libre puis s'arrete ;
    'all' (ET) = prend chacun des qu'il se libere, jusqu'a tous les avoir (ou expiration).
@@ -148,19 +173,23 @@ function prendre(date,time,nums,mode,durMin){
     try{
       while(!job.stop && !G.stopped && Date.now()<job.start+job.dur){
         if(Date.now()-lastHb>=HB){ lastHb=Date.now(); gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot,2); }
-        let a; try{ a=await slots(date); }catch(e){ a={st:0}; }
-        if(a.st===200){ learnIds(a);
+        let a; try{ const s0=time===mainH(date)?G.sig[date]:null;
+          if(s0&&job.sg!==s0&&Date.now()<s0.until) a=null; else a=await ouSignal(job,slots(date)); job.sg=time===mainH(date)?G.sig[date]:null; }catch(e){ a={st:0}; }
+        const sg=time===mainH(date)?G.sig[date]:null, sgOn=!!sg&&Date.now()<sg.until;   /* 1.7.5 */
+        if(!a) a={st:0};                                  /* reveil par le signal : pas de lecture ce tour-ci */
+        if(a.st===200||sgOn){ learnIds(a);
           const s=((a.j&&a.j.timeSlots)||[]).find(x=>String(x.localStartDate).startsWith(date+'T'+time));
-          try{ autoSee(date,time,s); }catch(e){}   /* 1.7 : la veille note l'ouverture et la sortie des 1 a 4 (aucune lecture en plus) */
+          if(a.st===200) try{ autoSee(date,time,s); }catch(e){}   /* 1.7 : la veille note l'ouverture et la sortie des 1 a 4 (aucune lecture en plus) */
+          const vus=sgOn&&[1,2,3,4,5,6,7,8,9,10,11,12].some(n=>freeInfo(s,n).free);   /* ma lecture voit des numeros libres -> elle remplace la liste d'obs1 */
           for(const n of job.pending.slice()){            /* parcourt les creneaux encore a prendre */
             if(job.stop) break;
-            const fi=freeInfo(s,n);
-            if(fi.free){
+            const fi=freeInfo(s,n); const parSig=!fi.free&&sgOn&&!vus&&Date.now()<sg.until&&sg.f.includes(n)&&!!RID[n]; if(parSig) fi.id=RID[n];
+            if(fi.free||parSig){
               const tDet=Date.now();                      /* top depart : detection de la liberation */
-              const won=await grab(date,time,n,fi.id);
+              const won=parSig?await grab(date,time,n,fi.id).catch(()=>false):await grab(date,time,n,fi.id);   /* une erreur reseau pendant l'essai au signal n'arrete pas la veille */
               if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
-                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s (dès détection) · '+(G.lastSteps||''),4,1);
+                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s ('+(parSig?'dès signal obs1':'dès détection')+') · '+(G.lastSteps||''),4,1);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
                 refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
@@ -169,7 +198,7 @@ function prendre(date,time,nums,mode,durMin){
             }
           }
         }
-        await sleep(a.st===429?5000:80);   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
+        await ouSignal(job,sleep(a.st===429?5000:80));   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
       }
       delete G.jobs[id]; refreshJobs();
       if(G.stopped) return;                 /* script remplace dans la page : la veille reste notee, la nouvelle instance la reprend */
@@ -489,6 +518,7 @@ function boot(){ ui();
       if(TAG==='nat') G.timers.push(setInterval(autoTick,5000)); }   /* 1.7 : liberation auto des doublons (OFF par defaut) */   /* 1.6.3 : places -> tableau */
   }catch(e){ status('init : '+(e&&e.message)); } })();
   try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
+  try{ listenSig(); }catch(e){}                                               /* 1.7.5 : signal de sortie d'obs1 */
   try{ listenCmds(); }catch(e){}                                              /* 1.6 : ecoute temps reel ntfy */
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
