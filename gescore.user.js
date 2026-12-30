@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.6
+// @version      1.7.7
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.6', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.7', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -51,7 +51,31 @@ async function P(u,b){ const H={'accept':'application/json, text/plain, */*','co
   if(TPL&&TPL.headers&&TPL.headers.commonconfig) H.commonconfig=TPL.headers.commonconfig;
   let r=await net()(location.origin+u,{method:'POST',credentials:'include',cache:'no-store',headers:H,body:JSON.stringify(b)});
   if(r.status===401||r.status===403){ H.authorization=await tok(true); r=await net()(location.origin+u,{method:'POST',credentials:'include',cache:'no-store',headers:H,body:JSON.stringify(b)}); }
+  noteEntetes(u,r);   /* 1.7.7 */
   let j=null; try{ j=await r.json(); }catch(e){} return {st:r.status,j}; }
+
+/* ================= 1.7.7 (30/12, Marc) : EN-TETES DE QUOTA DE WIX =================
+   A chaque REPONSE de Wix deja recue, note Retry-After et tout en-tete dont le nom contient "ratelimit", avec l'adresse
+   appelee (sans parametres ni identifiants). Aucun appel en plus ; rien d'autre n'est lu : ni en-tetes de la demande,
+   ni jeton, ni cookie. Une erreur ici ne peut pas gener une prise.
+   Publie : dans "VU LIBRE, REFUSÉ (quota)" (les 3 ges) et dans un releve horaire a HH:55, 5 min avant l'heure pleine (gesnat seul). */
+G.hd={}; G.h429={nb:0,last:null}; G.ref=null;
+function noteEntetes(u,r){ try{ const v=[];
+  r.headers.forEach((x,k)=>{ if(/^retry-after$|rate-?limit/i.test(k)) v.push(k+'='+String(x).slice(0,80)); });
+  const a=u.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi,'…'), e={t:Date.now(),st:r.status,a,v};
+  G.hd[a]=e; if(r.status===429){ G.h429.nb++; G.h429.last=e; if(/bookings\/create$/.test(a)) G.ref=e; } }catch(x){} }
+const direEnt=e=>e.v.length?e.v.join(', '):'aucun en-tête de quota';
+const court=a=>a.split('/').slice(-2).join('/');
+const REL_KEY='lgGesEntH', REL_MIN=55;               /* cle = dernier creneau horaire publie : un F5 ne republie pas */
+function releveEntetes(){ try{ if(G.stopped) return; const now=Date.now(), h=String(Math.floor((now-REL_MIN*60000)/3600000));
+  const l=Object.values(G.hd).filter(e=>now-e.t<3600000); if(LS.getItem(REL_KEY)===h||!l.length) return;
+  LS.setItem(REL_KEY,h);
+  const avec=l.filter(e=>e.v.length), q=G.h429; G.h429={nb:0,last:null};
+  gntfy('EN-TÊTES QUOTA Wix · '+TAG+' · '
+    +(avec.length?avec.map(e=>court(e.a)+' ('+e.st+' à '+hms(e.t)+') : '+direEnt(e)).join(' · ')
+      :'Wix n\'en envoie aucun (ni retry-after, ni ratelimit) · vérifié sur '+l.map(e=>court(e.a)+' ('+e.st+' à '+hms(e.t)+')').join(', '))
+    +' · '+(q.nb?q.nb+' refus 429 depuis le dernier relevé, dernier à '+hms(q.last.t)+' sur '+q.last.a+' : '+direEnt(q.last):'aucun refus 429 depuis le dernier relevé'),2,1);
+}catch(x){} }
 
 /* ---- lecture dispo d'une date ---- */
 async function slots(d){ return P('/_api/service-availability/v2/time-slots',{serviceId:SVC,fromLocalDate:d+'T00:00:00',toLocalDate:d+'T23:59:59',timeZone:'Europe/Paris',includeNonBookable:true,shouldReturnAllResources:true}); }
@@ -171,7 +195,7 @@ async function lire(job,date){ const lit=()=>slots(date).then(r=>{ if(r.st===200
   if(!job.rd&&Date.now()-job.la.t>400) job.rd=lit().catch(()=>{}).finally(()=>{ job.rd=null; });
   return job.la.a; }
 const hms=t=>new Date(t).toTimeString().slice(0,8);
-function refus(job,n){ const now=Date.now(); if(!job.q){ job.q={t0:now,nb:0,ns:[]}; gntfy('VU LIBRE, REFUSÉ (quota) · '+TAG+' · '+ddmm(job.date)+' '+job.time+' · créneau '+n+' · j\'insiste',4,1); }
+function refus(job,n){ const now=Date.now(); if(!job.q){ job.q={t0:now,nb:0,ns:[]}; gntfy('VU LIBRE, REFUSÉ (quota) · '+TAG+' · '+ddmm(job.date)+' '+job.time+' · créneau '+n+' · j\'insiste'+(G.ref?' · réponse Wix : '+direEnt(G.ref)+' · adresse refusée '+G.ref.a:''),4,1); }
   job.q.nb++; job.q.last=now; if(!job.q.ns.includes(n)) job.q.ns.push(n); }
 function finRefus(job,why){ const q=job.q; if(!q) return; job.q=null; gntfy('fin des refus (quota) · '+TAG+' · '+ddmm(job.date)+' '+job.time+' · créneau '+q.ns.join('+')+' · '+q.nb+' essais refusés de '+hms(q.t0)+' à '+hms(q.last)+' · '+why,3,1); }
 
@@ -534,7 +558,7 @@ function boot(){ ui();
     if(tplCid && G.cid && G.cid!==tplCid) status('⚠️ compte connecté ≠ modèle ('+PNAME+'). Reconnecte le bon compte avant d\'agir.');
     else { G.acctOk=true; status('prêt · compte '+PNAME+' · tape une commande'); vResume();
       publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS));
-      if(TAG==='nat') G.timers.push(setInterval(autoTick,5000)); }   /* 1.7 : liberation auto des doublons (OFF par defaut) */   /* 1.6.3 : places -> tableau */
+      if(TAG==='nat') G.timers.push(setInterval(autoTick,5000),setInterval(releveEntetes,20000)); }   /* 1.7 : liberation auto des doublons (OFF par defaut) */   /* 1.6.3 : places -> tableau */
   }catch(e){ status('init : '+(e&&e.message)); } })();
   try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
   try{ listenSig(); }catch(e){}                                               /* 1.7.5 : signal de sortie d'obs1 */
