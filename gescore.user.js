@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.5
+// @version      1.7.6
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.5', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.6', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -159,6 +159,22 @@ function listenSig(){ if(G.stopped) return; try{
 /* attend p, ou null si un signal reveille la veille avant */
 const ouSignal=(job,p)=>new Promise((res,rej)=>{ job.wake=()=>res(null); p.then(res,rej); });
 
+/* ================= 1.7.6 (30/12, Marc) : RAFALE PENDANT UN BLOCAGE DE QUOTA =================
+   Une veille voit son numero LIBRE mais Wix refuse la creation par un 429 (quota) : elle insiste a ~1 essai/s,
+   puis a ~3/s dans les 5 min avant l'heure pleine (et jusqu'a 3 s apres), quand le quota revient (regle de Marc). Un essai a la fois : jamais deux reservations. Jamais sur un numero qui n'est plus vu libre
+   (lecture en continu a cote, 1,5 s d'age au plus). Le 1er refus et le total des refus sont publies. */
+const RAF_MS=300, RAF_AVANT=300000, HEURE=3600000;
+const bordH=()=>{ const m=Date.now()%HEURE; return m>=HEURE-RAF_AVANT||m<3000; };
+const rafale=job=>!!(job.q&&job.q.on&&bordH());
+async function lire(job,date){ const lit=()=>slots(date).then(r=>{ if(r.st===200) job.la={a:r,t:Date.now()}; return r; });
+  if(!rafale(job)||!job.la||Date.now()-job.la.t>1500) return lit();
+  if(!job.rd&&Date.now()-job.la.t>400) job.rd=lit().catch(()=>{}).finally(()=>{ job.rd=null; });
+  return job.la.a; }
+const hms=t=>new Date(t).toTimeString().slice(0,8);
+function refus(job,n){ const now=Date.now(); if(!job.q){ job.q={t0:now,nb:0,ns:[]}; gntfy('VU LIBRE, REFUSÉ (quota) · '+TAG+' · '+ddmm(job.date)+' '+job.time+' · créneau '+n+' · j\'insiste',4,1); }
+  job.q.nb++; job.q.last=now; if(!job.q.ns.includes(n)) job.q.ns.push(n); }
+function finRefus(job,why){ const q=job.q; if(!q) return; job.q=null; gntfy('fin des refus (quota) · '+TAG+' · '+ddmm(job.date)+' '+job.time+' · créneau '+q.ns.join('+')+' · '+q.nb+' essais refusés de '+hms(q.t0)+' à '+hms(q.last)+' · '+why,3,1); }
+
 /* PRENDRE : surveille 1..N creneaux (meme date/heure) et prend selon le mode :
    'one' = un seul creneau ; 'any' (OU) = prend le 1er libre puis s'arrete ;
    'all' (ET) = prend chacun des qu'il se libere, jusqu'a tous les avoir (ou expiration).
@@ -173,8 +189,9 @@ function prendre(date,time,nums,mode,durMin){
     try{
       while(!job.stop && !G.stopped && Date.now()<job.start+job.dur){
         if(Date.now()-lastHb>=HB){ lastHb=Date.now(); gntfy('surveillance prendre · '+TAG+' · '+ddmm(date)+' '+time+' · '+mot,2); }
+        const tC=Date.now(); let r4=false;   /* 1.7.6 */
         let a; try{ const s0=time===mainH(date)?G.sig[date]:null;
-          if(s0&&job.sg!==s0&&Date.now()<s0.until) a=null; else a=await ouSignal(job,slots(date)); job.sg=time===mainH(date)?G.sig[date]:null; }catch(e){ a={st:0}; }
+          if(s0&&job.sg!==s0&&Date.now()<s0.until) a=null; else a=await ouSignal(job,lire(job,date)); job.sg=time===mainH(date)?G.sig[date]:null; }catch(e){ a={st:0}; }
         const sg=time===mainH(date)?G.sig[date]:null, sgOn=!!sg&&Date.now()<sg.until;   /* 1.7.5 */
         if(!a) a={st:0};                                  /* reveil par le signal : pas de lecture ce tour-ci */
         if(a.st===200||sgOn){ learnIds(a);
@@ -187,9 +204,10 @@ function prendre(date,time,nums,mode,durMin){
             if(fi.free||parSig){
               const tDet=Date.now();                      /* top depart : detection de la liberation */
               const won=parSig?await grab(date,time,n,fi.id).catch(()=>false):await grab(date,time,n,fi.id);   /* une erreur reseau pendant l'essai au signal n'arrete pas la veille */
+              if(!won&&G.last429>=tDet){ r4=true; refus(job,n); }
               if(won){ const secs=((Date.now()-tDet)/1000).toFixed(2);   /* detection -> rdv confirme */
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
-                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s ('+(parSig?'dès signal obs1':'dès détection')+') · '+(G.lastSteps||''),4,1);
+                gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s ('+(parSig?'dès signal obs1':'dès détection')+') · '+(G.lastSteps||''),4,1); finRefus(job,'pris le '+n);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
                 refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
@@ -198,9 +216,10 @@ function prendre(date,time,nums,mode,durMin){
             }
           }
         }
-        await ouSignal(job,sleep(a.st===429?5000:80));   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
+        if(job.q){ if(a.st===200||sgOn) job.q.on=r4; if(!r4&&a.st===200&&Date.now()-job.q.last>10000) finRefus(job,'plus libre'); }
+        await ouSignal(job,sleep(a.st===429?5000:rafale(job)?Math.max(20,RAF_MS-(Date.now()-tC)):80));   /* temps reel ~0,8s/cycle (lecture + 80ms) ; recule si 429 */
       }
-      delete G.jobs[id]; refreshJobs();
+      finRefus(job,job.stop?'surveillance arrêtée':'fin de la surveillance'); delete G.jobs[id]; refreshJobs();
       if(G.stopped) return;                 /* script remplace dans la page : la veille reste notee, la nouvelle instance la reprend */
       vDel(id);
       if(job.stop){ status('surveillance arrêtée : '+ddmm(date)+' '+time+' c'+lbl); }
