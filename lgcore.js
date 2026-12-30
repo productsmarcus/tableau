@@ -11,7 +11,7 @@
 'use strict';
 try{ if(!document.getElementById('__lgNoBan')){ const st=document.createElement('style'); st.id='__lgNoBan'; st.textContent='#CONTENT_REFLOW_BANNER{display:none!important}'; document.head.appendChild(st); } }catch(e){}
 
-const VER='core1s';
+const VER='core1t';
 const LS=localStorage;
 const ROLE=LS.getItem('lgRole')||'?';            /* ex: nat1, lal2, tho1, obs1 */
 const IS_OBS = ROLE==='obs1' || LS.getItem('lgIsObs')==='1';
@@ -97,11 +97,19 @@ async function P(u,b,kind){
   let r=await go();
   if(r.status===401||r.status===403){ H.authorization=await tok(true); r=await go(); }
   if(kind==='create') hrInc();
-  if(r.status===429){ if(kind&&W.c429[kind]!=null) W.c429[kind]++; (W.t429=W.t429||[]).push(Date.now()); if(W.t429.length>200) W.t429.shift(); }
+  if(r.status===429){ if(kind&&W.c429[kind]!=null) W.c429[kind]++; (W.t429=W.t429||[]).push(Date.now()); if(W.t429.length>200) W.t429.shift(); if(kind!=='read') ent429(u,r); }
   let j=null; try{ j=await r.json(); }catch(e){}
   return {st:r.status,j};
 }
 W.P=P;
+/* 30/12 (core1t, Marc) : EN-TETES DE QUOTA. Au 1er 429 de l'heure sur une reservation (creation, panier, commande), publie sur
+   lg_alertes Retry-After et tout en-tete de la REPONSE dont le nom contient "ratelimit", avec l'adresse refusee (sans parametres
+   ni identifiants). Un message par profil et par heure (lgEnt429, garde au F5). Aucun appel Wix en plus, rien n'est attendu :
+   le tir ne change pas, et une erreur ici ne peut pas le gener. Jamais les en-tetes de la demande, ni jeton, ni cookie. */
+function ent429(u,r){ try{ const h=hKey(); if(LS.getItem('lgEnt429')===h) return; LS.setItem('lgEnt429',h); const v=[];
+  r.headers.forEach((x,k)=>{ if(/^retry-after$|rate-?limit/i.test(k)) v.push(k+'='+String(x).slice(0,80)); });
+  const a=u.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi,'…'), m='1er refus 429 de l\'heure à '+new Date().toTimeString().slice(0,8)+' · réponse Wix : '+(v.join(', ')||'aucun en-tête de quota')+' · adresse refusée '+a;
+  L(m); lgAlerte('en-têtes quota Wix',m,3); }catch(e){} }
 
 /* ---- QUOTA 429 : ~1500 creations / HEURE D'HORLOGE pour tous (reset a :00) ----
    Par profil on se plafonne a lgHourCap (defaut 400). hKey = date+heure -> reset auto a :00.
