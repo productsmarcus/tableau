@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.11
+// @version      1.7.12
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.11', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.12', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -180,7 +180,7 @@ function onSignal(txt,now){ const t=String(txt||'').match(/#lg ([^\n]+)/); if(!t
     j.wake(); gntfy('SIGNAL obs1 · '+TAG+' · '+j.label+' · tir direct sur '+ns.join(', '),2); } }
 function listenSig(){ if(G.stopped) return; try{
   const es=G.es=new EventSource('https://ntfy.sh/laressourcerie/sse?since=30s');
-  es.onmessage=ev=>{ try{ onSignal(JSON.parse(ev.data).message,Date.now()); }catch(e){} };
+  es.onmessage=ev=>{ try{ onSignal(JSON.parse(ev.data).message,Date.now()); }catch(e){} try{ calSignal(JSON.parse(ev.data).message,Date.now()); }catch(e){} };
   es.onerror=()=>{ if(es.readyState===2&&!G.stopped) G.timers.push(setTimeout(listenSig,5000)); };
 }catch(e){ G.timers.push(setTimeout(listenSig,5000)); } }
 /* attend p, ou null si un signal reveille la veille avant */
@@ -281,6 +281,86 @@ async function commandes(nb){ try{
   const lig=l.sort((x,y)=>x.n-y.n).map(o=>o.n+' · '+ddmm(ymd(new Date(o.t)))+' '+hms(o.t)+' · '+(m[o.b]||'séance non retrouvée'));
   for(let i=0;i<lig.length;i+=20) gntfy('COMMANDES Wix · '+TAG+'\n'+lig.slice(i,i+20).join('\n'),2);
 }catch(e){ gntfy('COMMANDES Wix · '+TAG+' · lecture impossible ('+(e&&e.message)+')',2); } }
+
+/* ================= 1.7.12 (01/01, Marc) : AGENDA WIX PENDANT UN DECALAGE (observation seule) =================
+   Quand obs1 annonce qu'une seance passe de "programmee" a "absente", gestho lit l'agenda public Wix de cette date (horaires
+   de travail et blocages des creneaux) chaque seconde (toutes les 10 s de minuit a 8 h), jusqu'a
+   1 min apres la sortie des 12 numeros (ou 4 h sans nouveau numero), et publie sur ges_creneaux SEULEMENT ce
+   qui change, puis un bilan (aussi sur lg_alertes) : pour chaque numero, l'agenda a-t-il bouge AVANT qu'obs1 le voie ?
+   Meme chose quand une seance sort au COMPTE-GOUTTES, meme a l'heure : obs1 annonce la sortie avec moins de 12 numeros libres.
+   Une sortie groupee (les 12 d'un coup) ne lance rien.
+   Aucun tir, aucune reservation, rien de declenche. 429 de Wix : 10 s jusqu'a la fin, arret au 3e de suite ;
+   tout autre refus : arret. Pause juste avant les sorties a l'heure (13:58:30 -> sortie ou 14:00) et
+   pendant une rafale de quota. Ne garde que numero, type, horaires et heure de modification (ni titre, ni personne).
+   A la main : "calendrier 09/01" (une lecture), "calendrier suivre 09/01", "calendrier stop". */
+const CAL_TAG='tho', CAL_MS=1000, CAL_LENT=10000, CAL_MAX=24*3600000, CAL_FIN=60000, CAL_VIDE=4*3600000, CAL_KEY='lgGesCal', CAL_FAIT='lgGesCalFait';
+const CAL_S=['cb55a46f-6c76','0862eef8-dccc','2df10fd5-73bd','f40693fc-4567','753b1478-ac28','f443dbdc-59ad','959d7356-289b','3a73c656-7cca','36bb24ca-5e5d','f953b2d0-9c17','a4e7c8c1-6db8','359b0dc6-80f9'];
+let CAL=null;
+async function calLire(d){ const t=await tok(false), ac=new AbortController(), to=setTimeout(()=>ac.abort(),8000);
+  try{ const r=await net()('https://www.wixapis.com/calendar/v3/events/query',{method:'POST',credentials:'omit',cache:'no-store',signal:ac.signal,headers:{'content-type':'application/json',authorization:t},
+      body:JSON.stringify({fromLocalDate:d+'T00:00:00',toLocalDate:d+'T23:59:59',timeZone:'Europe/Paris',query:{filter:{type:{'$in':['WORKING_HOURS','DEFAULT']}},cursorPaging:{limit:200}}})});
+    if(r.status!==200) return {st:r.status};
+    const m={}; ((await r.json()).events||[]).forEach(e=>{ const n=CAL_S.findIndex(x=>String(e.scheduleId).startsWith(x))+1, h=z=>String((z||{}).localDate||'').slice(5,16).replace('T',' ');
+      m[e.id]=[(n?'n°'+n:'autre agenda')+' '+(e.type==='DEFAULT'?'BLOCAGE':'horaire')+' '+h(e.adjustedStart||e.start)+' → '+h(e.adjustedEnd||e.end)+(e.status==='CANCELLED'?' annulé':''),(e.revision||'')+' '+(e.updatedDate||'')]; });
+    return {st:200,m}; }finally{ clearTimeout(to); } }
+const calResume=m=>{ const g={}; Object.values(m).forEach(([l])=>{ const k=l.replace(/^n°\d+ /,''); (g[k]=g[k]||[]).push((l.match(/^n°(\d+)/)||[])[1]||'-'); });
+  return Object.entries(g).map(([k,n])=>k+' : '+n.sort((a,b)=>a-b).join(',')).join('\n')||'aucune ligne'; };
+function calDiff(a,b){ const o=[], maj=x=>{ const t=Date.parse(x[1].split(' ')[1]||''); return t?' (modifié le '+ddmm(ymd(new Date(t)))+'/'+new Date(t).getFullYear()+' à '+hms(t)+')':''; };
+  for(const i in a) if(!b[i]) o.push('− '+a[i][0]);
+  for(const i in b) if(!a[i]) o.push('+ '+b[i][0]+maj(b[i])); else if(a[i][0]!==b[i][0]||a[i][1]!==b[i][1]) o.push('~ '+a[i][0]+' ⇒ '+b[i][0]+maj(b[i]));
+  return o; }
+const calSave=()=>{ try{ if(CAL) LS.setItem(CAL_KEY,JSON.stringify(CAL)); else LS.removeItem(CAL_KEY); }catch(e){} };
+const calDit=(d,x,p,al)=>gntfy('CALENDRIER Wix · '+TAG+' · '+ddmm(d)+' · '+x,p||2,al);
+const calPause=(t,c)=>{ const d=new Date(t), s=d.getHours()*3600+d.getMinutes()*60+d.getSeconds(), h=(d.getDay()===6?10:14)*3600;
+  return (!c.sortie&&s>=h-90&&s<h)||Object.values(G.jobs).some(rafale); };
+const calFait=(d,put)=>{ try{ const o=JSON.parse(LS.getItem(CAL_FAIT)||'{}'), td=ymd(new Date()); for(const k in o) if(k<td) delete o[k]; if(put&&!o[d]){ o[d]=1; LS.setItem(CAL_FAIT,JSON.stringify(o)); } return !!o[d]; }catch(e){ return false; } };
+/* un numero vu sorti par obs1 (1re fois seulement) */
+function calVu(ns,t){ const c=CAL; let k=0; ns.forEach(n=>{ if(n>=1&&n<=12&&!c.vu[n]){ c.vu[n]=t; k=1; } }); if(!k) return; c.der=Math.max(c.der||0,t);
+  if(Object.keys(c.vu).length===12&&!c.tout){ c.tout=Date.now(); calFait(c.d,1); } calSave(); }
+function calBilan(why,clos){ const c=CAL; if(!c) return; CAL=null; calSave(); if(clos) calFait(c.d,1); const sec=ms=>(ms/1000).toFixed(1).replace('.',','), L1=[], rien=[], deja=[];
+  const ecart=(s,l)=>{ const av=l.filter(x=>x.b<s).pop(), pd=l.find(x=>x.a<=s&&x.b>=s), ap=l.find(x=>x.a>s);
+    return pd?'au même moment (à '+sec(pd.b-pd.a)+' s près)':av?sec(s-av.b)+' à '+sec(s-av.a)+' s AVANT':ap?'APRÈS, de '+sec(ap.a-s)+' à '+sec(ap.b-s)+' s':''; };
+  Object.entries(c.vu).sort((x,y)=>x[1]-y[1]).forEach(([n,t])=>{ if(!c.t1||t<c.t1){ deja.push(n); return; } const e=ecart(t,c.ch.filter(x=>x.ns.includes(+n))); if(e) L1.push('n°'+n+' vu à '+hms(t)+' : agenda changé '+e); else rien.push(n); });
+  const g=c.ch.filter(x=>x.ns.includes(0)).length;
+  calDit(c.d,'FIN ('+why+') · '+c.n+' lectures · '+c.ch.length+' changement(s)'+(L1.length?'\n'+L1.join('\n'):'')+(rien.length?'\nagenda SANS changement pour : '+rien.join(', '):'')
+    +(deja.length?'\nsortis avant la 1re lecture : '+deja.join(', '):'')+(g?'\n'+g+' changement(s) sur un autre agenda, voir le détail':'')+(Object.keys(c.vu).length?'':'\naucun numéro vu sortir'),3,1); }
+async function calTour(){ const c=CAL; if(!c||G.stopped||c.lit) return; const t=Date.now();
+  if(c.tout&&t>c.tout+CAL_FIN) return calBilan('les 12 numéros sont sortis');
+  if(c.der&&t>c.der+CAL_VIDE) return calBilan('4 h sans nouveau numéro');
+  if(t>c.t0+CAL_MAX||t>new Date(c.d+'T12:00:00').getTime()) return calBilan('durée maximale');
+  if(calPause(t,c)) return;
+  if((c.lent||c.ko||new Date(t).getHours()<8)&&t-(c.te||0)<CAL_LENT-200) return;
+  c.te=t;
+  Object.defineProperty(c,'lit',{value:true,configurable:true,enumerable:false});
+  try{ const r=await calLire(c.d); if(CAL!==c||G.stopped) return;
+    if(r.st===429){ c.r429=(c.r429||0)+1; if(!c.lent){ c.lent=1; calDit(c.d,'Wix freine (429) à '+hms(t)+' : une lecture toutes les 10 s'); } calSave(); if(c.r429>=3) calBilan('3 refus 429 de suite, arrêt',1); return; }
+    if(r.st!==200) return calBilan('refus de Wix '+r.st+', arrêt',1);
+    const b=Date.now(); c.n++; c.ko=0; c.r429=0; let ch=!c.m;
+    if(!c.m) c.t1=b, calDit(c.d,'1re lecture à '+hms(b)+'\n'+calResume(r.m));
+    else { const o=calDiff(c.m,r.m); if(o.length){ ch=true; if(c.ch.length<200) c.ch.push({a:c.ta,b,ns:[...new Set(o.map(x=>+((x.match(/^. n°(\d+)/)||[])[1]||0)))]}); calDit(c.d,'CHANGÉ entre '+hms(c.ta)+' et '+hms(b)+'\n'+o.slice(0,15).join('\n')+(o.length>15?'\n… '+(o.length-15)+' de plus':'')); } }
+    c.m=r.m; c.ta=t; if(ch||!(t-c.sv<10000)){ c.sv=t; calSave(); }
+  }catch(e){ if(CAL===c){ c.ko=c.ko||t; if(t-c.ko>300000) calBilan('5 min sans réponse'); } }
+  finally{ delete c.lit; } }
+function calBoucle(){ if(G.calT) return; G.calT=setInterval(()=>{ if(CAL) calTour(); else { clearInterval(G.calT); G.calT=null; } },CAL_MS); G.timers.push(G.calT); calTour(); }
+function calSuivre(d,why,s){ if(CAL){ if(CAL.d!==d) calDit(d,'non suivi : déjà occupé par le '+ddmm(CAL.d)); return; }
+  CAL={d,t0:Date.now(),n:0,ch:[],m:null,ta:0,sortie:s||0,vu:{}}; calSave(); calDit(d,'observation lancée ('+why+'), une lecture par seconde (10 s la nuit)'); calBoucle(); }
+function calReprise(){ try{ const c=JSON.parse(LS.getItem(CAL_KEY)||'null'); if(c&&c.d&&!CAL){ CAL=c; calBoucle(); } }catch(e){} }
+function calSignal(txt,now){ txt=String(txt||'');
+  if(txt.startsWith('#lgsnap ')){ if(!CAL) return; const c=CAL, h=mainH(c.d);   /* mouvements vus par obs1 : chaque numero qui sort */
+    (JSON.parse(txt.slice(8)).mv||[]).filter(v=>v.d===c.d&&v.h===h&&v.c==='lib'&&v.t>=c.t0-10000).sort((a,b)=>a.t-b.t).forEach(v=>calVu([+v.n],+v.t)); return; }
+  const t=txt.match(/#lg ([^\n]+)/); if(!t) return; const g={}; t[1].split(' ').forEach(kv=>{ const i=kv.indexOf('='); if(i>0) g[kv.slice(0,i)]=kv.slice(i+1); });
+  if(g.r!=='obs1'||!/^\d{4}-\d\d-\d\d$/.test(g.d||'')||!(Math.abs(now-(+g.t))<=60000)) return;
+  if(g.e==='statchg'&&g.from==='programmee'&&g.to==='absente'){ if(TAG===CAL_TAG&&G.acctOk&&!calFait(g.d)) calSuivre(g.d,'obs1 : séance absente'); return; }
+  if(g.e==='sortie'){ const f=[...new Set(String(g.f||'').split('.').map(Number).filter(n=>n>=1&&n<=12))]; if(!f.length) return;
+    if(TAG===CAL_TAG&&G.acctOk&&!CAL&&!calFait(g.d,f.length===12)) calSuivre(g.d,'sortie au compte-gouttes, '+f.length+' numéro(s) d\'abord',+g.t);
+    if(CAL&&CAL.d===g.d){ CAL.sortie=CAL.sortie||+g.t; calVu(f,+g.t); calTour(); } return; }
+  if(CAL&&CAL.d===g.d&&!CAL.sortie&&g.e==='statchg'&&g.to==='programmee') calBilan('séance remise au planning'); }
+function calCmd(l){ const x=l.match(/^calendrier(?:\s+(stop|suivre))?(?:\s+(\d{1,2})\/(\d{1,2}))?$/); if(!x||(x[1]!=='stop'&&!x[2])){ status('calendrier 09/01 · calendrier suivre 09/01 · calendrier stop'); return; }
+  if(x[1]==='stop'){ if(CAL) calBilan('arrêt demandé',1); else status('aucune observation en cours'); return; }
+  if(!G.acctOk) return;
+  const td=ymd(new Date()), y=+td.slice(0,4), md='-'+pad(x[3])+'-'+pad(x[2]), d=(y+md<td?y+1:y)+md;
+  if(x[1]) return calSuivre(d,'à la demande');
+  calLire(d).then(r=>calDit(d,r.st===200?'lecture à '+hms(Date.now())+'\n'+calResume(r.m):'refus de Wix '+r.st)).catch(e=>calDit(d,'lecture impossible')); }
 
 /* ================= 1.6 : FORCER (tir anticipe force, court) =================
    Tire A L'AVEUGLE sur UN numero : une creation toutes les 300 ms pendant N s (defaut 20, max 60),
@@ -458,6 +538,7 @@ function exec(line){ if(!line||!line.trim()) return;
   if(!TPL){ status('⚠️ modèle (lgTpl) manquant : copie-le depuis le profil '+ (TAG||'nat/lal/tho') +' correspondant.'); return; }
   const al=line.trim().toLowerCase().match(/^autolib(?:\s+(on|off|etat|état))?$/); if(al){ autoCmd(al[1]||'etat'); return; }   /* 1.7 */
   const cw=line.trim().toLowerCase().match(/^commandes(?:\s+(\d{1,2}))?$/); if(cw){ commandes(Math.min(40,+cw[1]||10)); return; }   /* 1.7.10 */
+  if(/^calendrier\b/i.test(line.trim())){ calCmd(line.trim().toLowerCase()); return; }   /* 1.7.12 */
   const c=parseCmd(line); if(c.err){ status(c.err); return; }
   if(c.act==='annuler'||c.act==='stop'){
     /* 1) arrete toute surveillance active qui recouvre un de ces creneaux a cette date/heure */
@@ -584,7 +665,7 @@ function boot(){ ui();
     const tplCid = TPL.create && TPL.create.createBookingsInfo[0].booking.contactDetails.contactId;
     if(tplCid && G.cid && G.cid!==tplCid) status('⚠️ compte connecté ≠ modèle ('+PNAME+'). Reconnecte le bon compte avant d\'agir.');
     else { G.acctOk=true; status('prêt · compte '+PNAME+' · tape une commande'); vResume();
-      publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS));
+      publierPlaces(); G.timers.push(setInterval(publierPlaces,PL_MS)); calReprise();
       if(TAG==='nat') G.timers.push(setInterval(autoTick,5000),setInterval(releveEntetes,20000)); }   /* 1.7 : liberation auto des doublons (OFF par defaut) */   /* 1.6.3 : places -> tableau */
   }catch(e){ status('init : '+(e&&e.message)); } })();
   try{ pollCmds(); G.timers.push(setInterval(pollCmds,CMD_MS)); }catch(e){}   /* ecoute des commandes a distance (secours) */
