@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         La Gerbe – Gestion creneaux (gescore)
 // @namespace    lagerbe-gestion
-// @version      1.7.10
+// @version      1.7.11
 // @description  Outil de GESTION manuelle, STRICTEMENT CLOISONNE du moteur lgcore. Par commande : "prendre" un creneau precis (surveillance TEMPS REEL jusqu'a la prise ou l'expiration) ou "annuler" (immediat). Flux ntfy dedie : topic ges_creneaux. Ne lit/n'ecrit AUCUNE cle du moteur sauf le modele (lgTpl) et le token ntfy (lgNtfyTok), en lecture seule. Profils : gesnat / geslal / gestho.
 // @match        https://www.lagerbe.org/booking-calendar/*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
 
 /* ================= CLOISONNEMENT : namespace + iframe propres ================= */
 if(window.__lgGes && window.__lgGes.stop) try{ window.__lgGes.stop(); }catch(e){}
-const G = window.__lgGes = { ver:'gescore1.7.10', jobs:{}, timers:[], stopped:false, cid:null };
+const G = window.__lgGes = { ver:'gescore1.7.11', jobs:{}, timers:[], stopped:false, cid:null };
 G.stop = ()=>{ G.stopped=true; try{ G.es&&G.es.close(); }catch(e){} Object.values(G.jobs).forEach(j=>{ try{ j.stop=true; }catch(e){} }); (G.timers||[]).forEach(t=>{ try{clearTimeout(t);clearInterval(t);}catch(e){} }); };
 
 /* ================= config (LECTURE SEULE du modele + token) ================= */
@@ -175,7 +175,6 @@ function onSignal(txt,now){ const t=String(txt||'').match(/#lg ([^\n]+)/); if(!t
   if(!(Math.abs(now-(+g.t))<=SIG_AGE)) return;       /* message ancien rejoue par une reconnexion : ignore */
   const f=String(g.f||'').split('.').map(Number).filter(n=>n>=1&&n<=12); if(!f.length) return;
   G.sig[g.d]={f,until:now+SIG_MS};
-  commandesDans(g.d,120000);   /* 1.7.10 */
   for(const id in G.jobs){ const j=G.jobs[id]; if(!j.wake||j.stop||j.date!==g.d||j.time!==mainH(g.d)) continue;
     const ns=j.pending.filter(n=>f.includes(n)); if(!ns.length) continue;
     j.wake(); gntfy('SIGNAL obs1 · '+TAG+' · '+j.label+' · tir direct sur '+ns.join(', '),2); } }
@@ -237,7 +236,7 @@ function prendre(date,time,nums,mode,durMin){
                 got.push(n); job.pending=job.pending.filter(x=>x!==n); vSave(id,job);
                 gntfy('PRIS · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · confirmé en '+secs+'s ('+(parSig?'dès signal obs1':'dès détection')+') · '+(G.lastSteps||''),4,1); finRefus(job,'pris le '+n);
                 status('✅ PRIS créneau '+n+' ('+ddmm(date)+' '+time+') · confirmé en '+secs+'s'+(mode==='all'&&job.pending.length?' · reste '+job.pending.join('+'):''));
-                refreshJobs(); publierPlaces(); commandesDans('prise',60000);
+                refreshJobs(); publierPlaces();
                 if(mode!=='all'){ delete G.jobs[id]; vDel(id); refreshJobs(); return; }        /* 'one'/'any' : une prise suffit */
                 if(!job.pending.length){ delete G.jobs[id]; vDel(id); refreshJobs(); return; } /* 'all' : tous pris */
               }
@@ -263,11 +262,9 @@ function prendre(date,time,nums,mode,durMin){
 /* ================= 1.7.10 (01/01, Marc) : NUMEROS DE COMMANDE WIX =================
    Lit les dernieres commandes DU COMPTE (donc aussi celles des tireurs du meme compte, perdantes comprises) et publie sur
    ges_creneaux : numero, heure, seance, creneau, etat. CONFIRMED = place obtenue ; CREATED = essai perdu, qui consomme quand
-   meme un numero. Sert a voir dans la serie les commandes des autres. Deux lectures, jamais pendant le tir : 2 min apres la
-   sortie annoncee par obs1, 1 min apres une prise, ou a la demande ("commandes", "commandes 40").
+   meme un numero. Sert a voir dans la serie les commandes des autres. Seulement a la demande ("commandes", "commandes 40") ;
+   1.7.11 (Marc) : plus d'envoi automatique.
    Rien d'autre de la reponse Wix n'est garde ni publie. Une erreur ici ne peut pas gener une prise. */
-const CMDW='lgGesCmdW';                              /* dernier numero deja publie */
-G.cw={};
 async function commandes(nb){ try{
   if(G.stopped||!G.acctOk||!G.cid) return;
   const a=await (await net()(location.origin+'/_api/v1/access-tokens',{credentials:'include',cache:'no-store'})).json();
@@ -275,18 +272,15 @@ async function commandes(nb){ try{
   const r=await net()('https://www.wixapis.com/ecom/v1/orders/search',{method:'POST',credentials:'omit',headers:{'content-type':'application/json',authorization:a.apps[k].instance},
     body:JSON.stringify({search:{filter:{'buyerInfo.contactId':{'$eq':G.cid}},sort:[{fieldName:'createdDate',order:'DESC'}],cursorPaging:{limit:40}}})});
   if(r.status!==200) throw new Error('réponse '+r.status);
-  const last=+LS.getItem(CMDW)||0, all=((await r.json()).orders||[]).map(o=>({n:+o.number,t:new Date(o.createdDate).getTime(),b:(((o.lineItems||[])[0]||{}).catalogReference||{}).catalogItemId})).filter(o=>o.n);
-  const l=nb?all.slice(0,nb):all.filter(o=>o.n>last&&Date.now()-o.t<1800000);
-  if(!l.length){ if(nb) gntfy('COMMANDES Wix · '+TAG+' · aucune',2); return; }
+  const all=((await r.json()).orders||[]).map(o=>({n:+o.number,t:new Date(o.createdDate).getTime(),b:(((o.lineItems||[])[0]||{}).catalogReference||{}).catalogItemId})).filter(o=>o.n);
+  const l=all.slice(0,nb);
+  if(!l.length){ gntfy('COMMANDES Wix · '+TAG+' · aucune',2); return; }
   const q=await P('/_api/bookings-service/v2/bookings/query',{query:{filter:{startDate:{'$gte':new Date(Date.now()-3*86400000).toISOString()}},paging:{limit:100}}});
   const m={}; ((q.j&&q.j.bookings)||[]).forEach(b=>{ try{ const s=b.bookedEntity.slot, d=new Date(s.startDate).toLocaleString('sv-SE',{timeZone:'Europe/Paris'});
     m[b.id]=ddmm(d.slice(0,10))+' '+d.slice(11,16)+' n°'+String(s.resource.name).replace(/\D/g,'')+' '+b.status; }catch(e){} });
   const lig=l.sort((x,y)=>x.n-y.n).map(o=>o.n+' · '+ddmm(ymd(new Date(o.t)))+' '+hms(o.t)+' · '+(m[o.b]||'séance non retrouvée'));
   for(let i=0;i<lig.length;i+=20) gntfy('COMMANDES Wix · '+TAG+'\n'+lig.slice(i,i+20).join('\n'),2);
-  LS.setItem(CMDW,String(Math.max(last,...l.map(o=>o.n))));
 }catch(e){ gntfy('COMMANDES Wix · '+TAG+' · lecture impossible ('+(e&&e.message)+')',2); } }
-/* une lecture programmee a la fois par motif */
-function commandesDans(cle,ms){ if(G.cw[cle]) return; G.cw[cle]=1; G.timers.push(setTimeout(()=>{ delete G.cw[cle]; commandes(); },ms)); }
 
 /* ================= 1.6 : FORCER (tir anticipe force, court) =================
    Tire A L'AVEUGLE sur UN numero : une creation toutes les 300 ms pendant N s (defaut 20, max 60),
@@ -310,7 +304,7 @@ function forcer(date,time,n,sec){
       if(pris) return; pris=true; const secs=((Date.now()-t0)/1000).toFixed(2);
       for(const j2 in G.jobs){ const v=G.jobs[j2]; if(v!==job && v.date===date && v.time===time && v.pending && v.pending.includes(n)){ v.pending=v.pending.filter(x=>x!==n); vSave(j2,v); if(!v.pending.length) v.stop=true; } }
       gntfy('PRIS (tir forcé) · '+ddmm(date)+' '+time+' · créneau '+n+' · '+TAG+' · essai '+i+' · '+secs+'s · '+(G.lastSteps||''),4,1);
-      status('✅ PRIS (tir forcé) créneau '+n+' · essai '+i); publierPlaces(); commandesDans('prise',60000); };
+      status('✅ PRIS (tir forcé) créneau '+n+' · essai '+i); publierPlaces(); };
     try{ k=1; await essai(1);
       if(!pris && G.last429){ why='429 au 1er essai : quota atteint, tir NON lancé, n\'annule pas'; }
       else if(!pris){   /* 1.7 : "lancé" n'est annoncé qu'apres un 1er essai SANS 429 = le quota accepte encore des creations */
